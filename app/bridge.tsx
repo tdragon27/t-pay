@@ -36,7 +36,7 @@ import {
   shortenAddress,
   shortenHash,
 } from '@/utils/format';
-import { Colors, FontFamily, FontSize, Spacing, Radius } from '@/constants/theme';
+import { Colors, FontFamily, FontSize, Layout, Spacing, Radius, Typography } from '@/constants/theme';
 import { useMultiChainBalance } from '@/hooks/useMultiChainBalance';
 import { notifyBridgeSubmitted } from '@/services/notificationService';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
@@ -542,8 +542,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1, borderBottomColor: Colors.border,
   },
   closeBtn:    { padding: 8, width: 40 },
-  headerTitle: { fontFamily: FontFamily.displaySemiBold, fontSize: FontSize.lg, color: Colors.text1 },
-  content:     { padding: Spacing.md, gap: Spacing.md, paddingBottom: Spacing.xxl },
+  headerTitle: { ...Typography.sectionTitle, color: Colors.text1 },
+  content:     { width: '100%', maxWidth: 480, alignSelf: 'center', padding: Layout.screenPadding, gap: Spacing.md, paddingBottom: Spacing.xxl },
 
   directionCard: { gap: 10 },
   directionRow: { flexDirection: 'row', gap: 8 },
@@ -614,7 +614,7 @@ const styles = StyleSheet.create({
     flex: 1, alignItems: 'center', justifyContent: 'center',
     padding: Spacing.lg, gap: Spacing.lg,
   },
-  progressTitle: { fontFamily: FontFamily.displayBold, fontSize: FontSize.xxl, color: Colors.text1 },
+  progressTitle: { fontFamily: FontFamily.displaySemiBold, fontSize: FontSize.xxl, lineHeight: 38, color: Colors.text1 },
   progressSub:   { fontFamily: FontFamily.body, fontSize: FontSize.sm, color: Colors.text3 },
   progressSteps: { width: '100%', gap: 16 },
   progressStep:  { flexDirection: 'row', alignItems: 'center', gap: 14 },
@@ -634,8 +634,8 @@ const styles = StyleSheet.create({
     flex: 1, alignItems: 'center', justifyContent: 'center',
     padding: Spacing.lg, gap: 12,
   },
-  doneTitle:  { fontFamily: FontFamily.displayBold, fontSize: FontSize.hero, color: Colors.text1 },
-  doneAmount: { fontFamily: FontFamily.displayBold, fontSize: FontSize.xxl, color: Colors.success },
+  doneTitle:  { fontFamily: FontFamily.displaySemiBold, fontSize: 36, lineHeight: 44, color: Colors.text1 },
+  doneAmount: { fontFamily: FontFamily.displaySemiBold, fontSize: FontSize.xxl, color: Colors.success },
   doneSub:    { fontFamily: FontFamily.body, fontSize: FontSize.md, color: Colors.text2 },
   explorerLink: {
     flexDirection: 'row', alignItems: 'center', gap: 6,

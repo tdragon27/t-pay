@@ -21,15 +21,17 @@ import { AnimatedBalanceText } from '@/components/ui/AnimatedBalanceText';
 import { AnimatedGlassBorder } from '@/components/ui/AnimatedGlassBorder';
 import { PressScale } from '@/components/ui/PressScale';
 import { StatusPulse } from '@/components/ui/StatusPulse';
-import { ActionColors, Colors, FontFamily, FontSize, Spacing } from '@/constants/theme';
+import { ActionColors, Colors, FontFamily, FontSize, Layout, Typography } from '@/constants/theme';
 import { SUPPORTED_ARC_TESTNET_TOKENS } from '@/constants/tokens';
 import { useArcHealth } from '@/hooks/useArcHealth';
 import { useBalance } from '@/hooks/useBalance';
+import { useCryptoPrices } from '@/hooks/useCryptoPrices';
 import { usePaymentDashboard } from '@/hooks/usePaymentDashboard';
 import { useTransactions } from '@/hooks/useTransactions';
 import { useWalletStore } from '@/store/walletStore';
 import { copyWalletAddress } from '@/utils/copyWalletAddress';
 import { shortenAddress, timeAgo } from '@/utils/format';
+import { calculateArcPortfolioValue } from '@/utils/portfolio';
 
 type IconName = keyof typeof Ionicons.glyphMap;
 
@@ -112,20 +114,14 @@ function AssetList({
         <Text style={styles.sectionContext}>ARC TESTNET</Text>
       </View>
       <View style={styles.assetList}>
-        <AnimatedGlassBorder
-          borderRadius={HOME_RADIUS}
-          duration={11500}
-          enabled
-          intensity="subtle"
-        />
         {SUPPORTED_ARC_TESTNET_TOKENS.map((token, index) => {
           const state = balances[token.symbol];
           const value = hidden
-            ? '••••'
-            : state?.error
-              ? '—'
-              : state?.isLoading
-                ? '…'
+            ? '\u2022\u2022\u2022\u2022'
+            : state?.error && state.raw == null
+              ? '\u2014'
+              : state?.isLoading && state.raw == null
+                ? '\u2026'
                 : state?.formatted ?? '0';
           const subtitle = token.symbol === 'USDC'
             ? 'USD Coin'
@@ -166,6 +162,17 @@ export default function HomeScreen() {
     usdcBalanceFormatted,
   } = useWalletStore();
   const { refetch: refetchBalance } = useBalance();
+  const {
+    btc: btcPrice,
+    eurc: eurcPrice,
+    usdc: usdcPrice,
+    isLoading: pricesLoading,
+    isRefreshing: pricesRefreshing,
+    error: pricesError,
+    source: priceSource,
+    updatedAt: pricesUpdatedAt,
+    refresh: refreshPrices,
+  } = useCryptoPrices();
   const { refetch: refetchTransactions } = useTransactions();
   const { health, isChecking: healthChecking, refresh: refreshHealth } = useArcHealth();
   const dashboard = usePaymentDashboard({
@@ -178,6 +185,20 @@ export default function HomeScreen() {
   const [noticeDismissed, setNoticeDismissed] = useState(false);
 
   const usdcValue = Number(usdcBalanceFormatted.replace(/,/g, '')) || 0;
+  const portfolioValue = useMemo(() => calculateArcPortfolioValue(tokenBalances, {
+    USDC: usdcPrice?.current_price ?? null,
+    EURC: eurcPrice?.current_price ?? null,
+    cirBTC: btcPrice?.current_price ?? null,
+  }), [btcPrice?.current_price, eurcPrice?.current_price, tokenBalances, usdcPrice?.current_price]);
+  const hasKnownBalances = SUPPORTED_ARC_TESTNET_TOKENS.some(
+    (token) => tokenBalances[token.symbol]?.raw != null,
+  );
+  const hasBalanceErrors = SUPPORTED_ARC_TESTNET_TOKENS.some(
+    (token) => Boolean(tokenBalances[token.symbol]?.error),
+  );
+  const showPortfolioLoader =
+    (isBalanceLoading && !hasKnownBalances)
+    || (pricesLoading && hasKnownBalances);
   const networkColor = health?.status === 'offline'
     ? Colors.error
     : health?.status === 'degraded'
@@ -190,9 +211,20 @@ export default function HomeScreen() {
       : health?.status === 'degraded'
         ? 'Degraded'
         : 'Arc Testnet';
-  const balanceUpdatedAt = tokenBalances.USDC?.updatedAt;
-  const balanceSyncLabel = isBalanceLoading
-    ? 'Refreshing'
+  const balanceTimestamps = SUPPORTED_ARC_TESTNET_TOKENS
+    .map((token) => tokenBalances[token.symbol]?.updatedAt)
+    .filter((value): value is number => typeof value === 'number');
+  const portfolioTimestamps = pricesUpdatedAt
+    ? [...balanceTimestamps, pricesUpdatedAt]
+    : balanceTimestamps;
+  const balanceUpdatedAt = portfolioTimestamps.length ? Math.min(...portfolioTimestamps) : null;
+  const portfolioRefreshing = isBalanceLoading || pricesLoading || pricesRefreshing;
+  const balanceSyncLabel = portfolioRefreshing
+    ? portfolioValue.totalUsd === null ? 'Refreshing' : 'Updating'
+    : portfolioValue.totalUsd === null
+      ? 'Valuation unavailable'
+      : priceSource === 'cache' || pricesError || hasBalanceErrors
+        ? 'Using cached data'
     : balanceUpdatedAt
       ? `Updated ${timeAgo(balanceUpdatedAt)}`
       : 'Not synced yet';
@@ -230,6 +262,7 @@ export default function HomeScreen() {
     try {
       await Promise.all([
         refetchBalance(),
+        refreshPrices(),
         refetchTransactions(),
         refreshHealth(),
         dashboard.refresh(),
@@ -237,7 +270,7 @@ export default function HomeScreen() {
     } finally {
       setManualRefreshing(false);
     }
-  }, [dashboard.refresh, refetchBalance, refetchTransactions, refreshHealth]);
+  }, [dashboard.refresh, refetchBalance, refetchTransactions, refreshHealth, refreshPrices]);
 
   async function copyAddress() {
     await copyWalletAddress(address);
@@ -293,14 +326,14 @@ export default function HomeScreen() {
             <View style={styles.cardHighlight} pointerEvents="none" />
             <AnimatedGlassBorder
               borderRadius={24}
-              duration={8000}
+              duration={3400}
               enabled
               intensity="hero"
             />
             <View style={styles.balanceHeader}>
               <View style={styles.balanceCopy}>
-                <Text style={styles.balanceLabel}>Arc balance</Text>
-                <Text style={styles.balanceSupporting}>USDC for payments and network fees</Text>
+                <Text style={styles.balanceLabel}>Total balance</Text>
+                <Text style={styles.balanceSupporting}>Estimated value across USDC, EURC and cirBTC</Text>
               </View>
               <TouchableOpacity
                 style={styles.eyeButton}
@@ -316,10 +349,12 @@ export default function HomeScreen() {
                 />
               </TouchableOpacity>
             </View>
-            {isBalanceLoading ? (
+            {showPortfolioLoader ? (
               <ActivityIndicator color={Colors.primary} style={styles.balanceLoader} />
+            ) : portfolioValue.totalUsd === null ? (
+              <Text style={styles.balanceText}>{'\u2014'}</Text>
             ) : (
-              <AnimatedBalanceText value={usdcValue} hidden={hideBalance} style={styles.balanceText} />
+              <AnimatedBalanceText value={portfolioValue.totalUsd} hidden={hideBalance} style={styles.balanceText} />
             )}
             <View style={styles.balanceStatusRow}>
               <StatusPulse color={networkColor} />
@@ -339,12 +374,6 @@ export default function HomeScreen() {
 
           {notice && !noticeDismissed ? (
             <View style={styles.noticeRow}>
-              <AnimatedGlassBorder
-                borderRadius={18}
-                duration={12500}
-                enabled
-                intensity="subtle"
-              />
               <PressScale
                 style={styles.noticeAction}
                 onPress={() => router.push(notice.route as any)}
@@ -397,9 +426,9 @@ const styles = StyleSheet.create({
   scroll: { paddingTop: 12 },
   contentShell: {
     width: '100%',
-    maxWidth: 560,
+    maxWidth: 480,
     alignSelf: 'center',
-    paddingHorizontal: Spacing.md,
+    paddingHorizontal: Layout.screenPadding,
   },
   header: {
     flexDirection: 'row',
@@ -417,10 +446,9 @@ const styles = StyleSheet.create({
   accountCopy: { flex: 1, minWidth: 0 },
   accountName: {
     color: Colors.text1,
-    fontFamily: FontFamily.displaySemiBold,
-    fontSize: FontSize.md,
-    lineHeight: 19,
-    letterSpacing: -0.2,
+    ...Typography.cardTitle,
+    fontSize: 17,
+    lineHeight: 22,
   },
   accountMeta: { flexDirection: 'row', alignItems: 'center', marginTop: 3, minWidth: 0 },
   accountMetaText: {
@@ -465,14 +493,11 @@ const styles = StyleSheet.create({
   balanceCopy: { flex: 1, paddingRight: 12 },
   balanceLabel: {
     color: '#D7E0E9',
-    fontFamily: FontFamily.bodySemiBold,
-    fontSize: FontSize.sm,
+    ...Typography.cardTitle,
   },
   balanceSupporting: {
     color: '#7F8B9B',
-    fontFamily: FontFamily.body,
-    fontSize: FontSize.xs,
-    lineHeight: 16,
+    ...Typography.bodySmall,
     marginTop: 4,
   },
   eyeButton: {
@@ -488,10 +513,10 @@ const styles = StyleSheet.create({
   balanceLoader: { alignSelf: 'flex-start', marginTop: 25 },
   balanceText: {
     color: Colors.white,
-    fontFamily: FontFamily.displayBold,
-    fontSize: 44,
-    lineHeight: 52,
-    letterSpacing: -1.7,
+    fontFamily: FontFamily.displaySemiBold,
+    fontSize: 46,
+    lineHeight: 54,
+    letterSpacing: -1.5,
     marginTop: 17,
   },
   balanceStatusRow: {
@@ -539,7 +564,8 @@ const styles = StyleSheet.create({
   mainActionLabel: {
     color: Colors.text1,
     fontFamily: FontFamily.bodyMedium,
-    fontSize: FontSize.xs,
+    fontSize: 12,
+    lineHeight: 16,
     marginTop: 7,
   },
   assetsSection: { marginTop: 26 },
@@ -552,10 +578,7 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     color: Colors.text1,
-    fontFamily: FontFamily.displaySemiBold,
-    fontSize: 19,
-    lineHeight: 23,
-    letterSpacing: -0.3,
+    ...Typography.sectionTitle,
   },
   sectionContext: {
     color: Colors.text3,
@@ -587,12 +610,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  assetIconText: { fontFamily: FontFamily.displayBold, fontSize: 12 },
+  assetIconText: { fontFamily: FontFamily.displaySemiBold, fontSize: 12 },
   assetIdentity: { flex: 1, minWidth: 0 },
   assetSymbol: {
     color: Colors.text1,
-    fontFamily: FontFamily.bodySemiBold,
-    fontSize: FontSize.sm,
+    ...Typography.cardTitle,
   },
   assetName: {
     color: Colors.text3,
@@ -634,8 +656,8 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.warningBg,
   },
   noticeCopy: { flex: 1, minWidth: 0 },
-  noticeTitle: { color: Colors.text1, fontFamily: FontFamily.bodySemiBold, fontSize: FontSize.sm },
-  noticeDetail: { color: Colors.text3, fontFamily: FontFamily.body, fontSize: FontSize.xs, marginTop: 2 },
+  noticeTitle: { color: Colors.text1, ...Typography.cardTitle },
+  noticeDetail: { color: Colors.text3, ...Typography.bodySmall, marginTop: 2 },
   noticeDismiss: {
     width: 44,
     height: 44,

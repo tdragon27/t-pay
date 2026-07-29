@@ -3,6 +3,7 @@ import { ArbitrumSepolia, ArcTestnet, BaseSepolia, EthereumSepolia, PolygonAmoy 
 import { ViemAdapter } from '@circle-fin/adapter-viem-v2';
 import { createPublicClient, createWalletClient, formatUnits, http, parseUnits, type Chain, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
+import { Platform } from 'react-native';
 import { ARC_TESTNET_DEFAULTS, arcTestnet, BRIDGE_CHAINS, type BridgeChain, type FxTokenSymbol } from '@/constants/chains';
 
 // Arc docs used:
@@ -62,6 +63,36 @@ export interface UnifiedBalanceChainAmount {
 let appKit: AppKit | null = null;
 const bridgeStatusCache = new Map<string, BridgeStatus>();
 const appKitSupportedChains = [ArcTestnet, BaseSepolia, EthereumSepolia, ArbitrumSepolia, PolygonAmoy];
+const APP_KIT_KEY_PATTERN = /^KIT_KEY:[A-Za-z0-9._-]+:[A-Za-z0-9._-]+$/;
+let circleBrowserFetchPatched = false;
+
+function ensureCircleBrowserFetchCompatibility() {
+  if (circleBrowserFetchPatched || Platform.OS !== 'web' || typeof globalThis.fetch !== 'function') return;
+
+  const originalFetch = globalThis.fetch.bind(globalThis);
+  globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+    const requestUrl =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : input.url;
+
+    if (!requestUrl.startsWith('https://api.circle.com/')) {
+      return originalFetch(input, init);
+    }
+
+    // App Kit adds X-User-Agent in browsers, while Circle's current CORS
+    // preflight does not allow that header. Strip only this diagnostic header;
+    // authorization and every request payload remain unchanged.
+    const headers = new Headers(input instanceof Request ? input.headers : undefined);
+    new Headers(init?.headers).forEach((value, key) => headers.set(key, value));
+    headers.delete('X-User-Agent');
+
+    return originalFetch(input, { ...init, headers });
+  }) as typeof fetch;
+  circleBrowserFetchPatched = true;
+}
 
 class ReactNativePrivateKeyViemAdapter extends ViemAdapter<any> {
   async switchToChain(chain: any): Promise<void> {
@@ -91,16 +122,16 @@ export function getAppKitKey() {
   );
 }
 
+export function isValidAppKitKey(key = getAppKitKey()) {
+  return Boolean(key && APP_KIT_KEY_PATTERN.test(key));
+}
+
 export function isArcAppKitConfigured() {
-  const key = getAppKitKey();
-  return Boolean(
-    key &&
-      key !== 'your_circle_app_kit_key_here' &&
-      key !== 'your_app_kit_project_id_here'
-  );
+  return isValidAppKitKey();
 }
 
 export function getAppKit() {
+  ensureCircleBrowserFetchCompatibility();
   if (!appKit) {
     appKit = new AppKit();
   }
@@ -184,8 +215,11 @@ export function isArcAppKitSwapAvailable(fromSymbol: FxTokenSymbol, toSymbol: Fx
 
 function requireAppKitKey() {
   const key = getAppKitKey();
-  if (!key || key === 'your_circle_app_kit_key_here') {
+  if (!key) {
     throw new Error('Circle App Kit key is missing. Set EXPO_PUBLIC_CIRCLE_APP_KIT_KEY in .env and restart Expo.');
+  }
+  if (!isValidAppKitKey(key)) {
+    throw new Error('Circle App Kit key has an invalid format. Use the KIT_KEY value from Circle Console and restart Expo.');
   }
   return key;
 }
@@ -391,25 +425,30 @@ export async function estimateArcStableSwapWithAppKit(input: {
     throw new Error(`App Kit swap route ${input.fromSymbol} -> ${input.toSymbol} is not configured.`);
   }
 
-  const kit = getAppKit();
-  const adapter = createArcAppKitAdapter(input.privateKey);
-  const estimate = await kit.estimateSwap({
-    from: { adapter, chain: 'Arc_Testnet' },
-    tokenIn: input.fromSymbol,
-    tokenOut: input.toSymbol,
-    amountIn: input.amount,
-    config: {
-      kitKey: requireAppKitKey(),
-      slippageBps: input.slippageBps,
-    },
-  });
+  try {
+    const kit = getAppKit();
+    const adapter = createArcAppKitAdapter(input.privateKey);
+    const estimate = await kit.estimateSwap({
+      from: { adapter, chain: 'Arc_Testnet' },
+      tokenIn: input.fromSymbol,
+      tokenOut: input.toSymbol,
+      amountIn: input.amount,
+      config: {
+        kitKey: requireAppKitKey(),
+        slippageBps: input.slippageBps,
+      },
+    });
 
-  return {
-    estimate,
-    expectedOut: estimate.estimatedOutput.amount,
-    minOut: estimate.stopLimit.amount,
-    fee: sumAppKitFees(estimate.fees),
-  };
+    return {
+      estimate,
+      expectedOut: estimate.estimatedOutput.amount,
+      minOut: estimate.stopLimit.amount,
+      fee: sumAppKitFees(estimate.fees),
+    };
+  } catch (error) {
+    console.warn('[arcAppKit] swap estimate failed:', compactError(error));
+    throw error;
+  }
 }
 
 export async function executeArcStableSwapWithAppKit(input: {
@@ -423,18 +462,24 @@ export async function executeArcStableSwapWithAppKit(input: {
     throw new Error(`App Kit swap route ${input.fromSymbol} -> ${input.toSymbol} is not configured.`);
   }
 
-  const kit = getAppKit();
-  const adapter = createArcAppKitAdapter(input.privateKey);
-  const result = await kit.swap({
-    from: { adapter, chain: 'Arc_Testnet' },
-    tokenIn: input.fromSymbol,
-    tokenOut: input.toSymbol,
-    amountIn: input.amount,
-    config: {
-      kitKey: requireAppKitKey(),
-      slippageBps: input.slippageBps,
-    },
-  });
+  let result: SwapResult;
+  try {
+    const kit = getAppKit();
+    const adapter = createArcAppKitAdapter(input.privateKey);
+    result = await kit.swap({
+      from: { adapter, chain: 'Arc_Testnet' },
+      tokenIn: input.fromSymbol,
+      tokenOut: input.toSymbol,
+      amountIn: input.amount,
+      config: {
+        kitKey: requireAppKitKey(),
+        slippageBps: input.slippageBps,
+      },
+    });
+  } catch (error) {
+    console.warn('[arcAppKit] swap execution failed:', compactError(error));
+    throw error;
+  }
 
   if (!result.txHash) {
     throw new Error('App Kit swap completed without a transaction hash.');
@@ -570,7 +615,10 @@ function findStepTxHash(steps: BridgeStep[], names: string[]) {
 
 function compactError(error: unknown) {
   const raw = (error as any)?.shortMessage ?? (error as any)?.message ?? String(error ?? 'Unknown error');
-  return raw.split('\n')[0];
+  return raw
+    .replace(/KIT_KEY:[A-Za-z0-9._-]+:[A-Za-z0-9._-]+/g, '[REDACTED]')
+    .split('\n')[0]
+    .slice(0, 240);
 }
 
 export { BRIDGE_CHAINS };

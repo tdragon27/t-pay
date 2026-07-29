@@ -1,5 +1,7 @@
 node_modules/
 .expo/
+.expo-*.log
+expo-*.log
 dist/
 web-build/
 ios/

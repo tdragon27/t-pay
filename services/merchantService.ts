@@ -1,25 +1,43 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import axios from 'axios';
 import * as ExpoLinking from 'expo-linking';
-import { formatUnits, keccak256, parseUnits, stringToHex, toHex, type Hex } from 'viem';
-import { ARC_CONTRACTS, FX_TOKENS, type FxExecutionMode, type FxTokenSymbol } from '@/constants/chains';
+import { formatUnits, isAddress, keccak256, parseUnits, stringToHex, toHex, type Hex } from 'viem';
+import {
+  ARC_CONTRACTS,
+  ARC_TESTNET_DEFAULTS,
+  FX_TOKENS,
+  type FxExecutionMode,
+  type FxTokenSymbol,
+} from '@/constants/chains';
+import { resolveArcTestnetTokenMetadata } from '@/constants/tokens';
 import { createArcWalletClient, ERC20_ABI, getPublicClient } from '@/lib/viemClient';
 import { waitForSuccessfulReceipt } from '@/lib/transactionReceipt';
 import { loadPrivateKey } from '@/lib/wallet';
 import { executeFxSwap, getFxQuote, type FxQuote } from '@/services/fxService';
-import { buildSmartQrLink } from '@/services/paymentRequestService';
+import {
+  buildSmartQrLink,
+  type ParsedPaymentRequest,
+} from '@/services/paymentRequestService';
 import { recordPassportEvent } from '@/services/passportService';
 import { notifyInvoiceCreated, notifyInvoicePaid } from '@/services/notificationService';
 import { recordActivity } from '@/services/activityService';
 import { upsertPaymentIntent } from '@/services/paymentIntentService';
 import { assertRiskAllowed } from '@/services/riskService';
 import { buildMerchantPaymentIntentId } from '@/utils/tpayLogic';
+import { findConfirmedMerchantTransfer } from '@/services/merchantReceiptWatcher';
 
 const MERCHANT_INVOICES_KEY = 'tpay_merchant_invoices_v2';
 const DEFAULT_SYNC_INTERVAL_MS = 4_000;
 
 export type MerchantInvoiceStatus = 'open' | 'paid' | 'cancelled' | 'expired';
 export type MerchantSettlementMode = 'contract' | 'transfer' | 'local';
+export type MerchantSyncMode = 'local' | 'synced' | 'degraded';
+
+export interface MerchantInvoiceLoadResult {
+  invoices: MerchantInvoice[];
+  syncMode: MerchantSyncMode;
+  warning?: string;
+}
 
 export interface MerchantInvoice {
   id: string;
@@ -39,6 +57,7 @@ export interface MerchantInvoice {
   deepLink: string;
   qrValue: string;
   createdAt: number;
+  createdBlockNumber?: string;
   updatedAt: number;
   expiresAt: number;
   paidAt?: number;
@@ -140,24 +159,55 @@ function buildInvoiceId(merchantAddress: string, now: number) {
   return `inv_${now}_${merchantPrefix}_${randomHex()}`;
 }
 
-function buildDeepLink(invoice: Pick<MerchantInvoice, 'id' | 'merchantAddress' | 'amount' | 'tokenSymbol' | 'label'>) {
+type InvoiceLinkFields = Pick<
+  MerchantInvoice,
+  | 'id'
+  | 'merchantAddress'
+  | 'amount'
+  | 'amountRaw'
+  | 'tokenSymbol'
+  | 'label'
+  | 'createdAt'
+  | 'expiresAt'
+  | 'settleMode'
+>;
+
+function buildDeepLink(invoice: InvoiceLinkFields) {
+  const token = FX_TOKENS[invoice.tokenSymbol];
   return buildSmartQrLink({
     type: 'invoice',
     invoiceId: invoice.id,
     merchant: invoice.merchantAddress,
     amount: invoice.amount,
     token: invoice.tokenSymbol,
+    tokenAddress: token.address,
+    tokenDecimals: token.decimals,
+    chainId: ARC_TESTNET_DEFAULTS.CHAIN_ID,
+    amountBaseUnits: invoice.amountRaw,
+    requestId: invoice.id,
+    createdAt: invoice.createdAt,
+    expiresAt: invoice.expiresAt,
+    settleMode: invoice.settleMode === 'contract' ? 'contract' : 'transfer',
     label: invoice.label,
   });
 }
 
-function buildPaymentLink(invoice: Pick<MerchantInvoice, 'id' | 'merchantAddress' | 'amount' | 'tokenSymbol' | 'label'>) {
+function buildPaymentLink(invoice: InvoiceLinkFields) {
+  const token = FX_TOKENS[invoice.tokenSymbol];
   return ExpoLinking.createURL('/pay', {
     queryParams: {
       invoiceId: invoice.id,
       merchant: invoice.merchantAddress,
       amount: invoice.amount,
       token: invoice.tokenSymbol,
+      tokenAddress: token.address,
+      tokenDecimals: String(token.decimals),
+      chainId: String(ARC_TESTNET_DEFAULTS.CHAIN_ID),
+      amountBaseUnits: invoice.amountRaw,
+      requestId: invoice.id,
+      createdAt: String(invoice.createdAt),
+      expiresAt: String(invoice.expiresAt),
+      settleMode: invoice.settleMode === 'contract' ? 'contract' : 'transfer',
       label: invoice.label,
     },
   });
@@ -171,13 +221,15 @@ function normalizeInvoiceStatus(status: MerchantInvoiceStatus, expiresAt: number
 }
 
 function normalizeInvoice(invoice: MerchantInvoice): MerchantInvoice {
+  const deepLink = buildDeepLink(invoice);
+  const paymentLink = buildPaymentLink(invoice);
   const normalized: MerchantInvoice = {
     ...invoice,
     settlementTokenSymbol: invoice.settlementTokenSymbol ?? invoice.tokenSymbol,
     updatedAt: invoice.updatedAt ?? invoice.createdAt,
-    deepLink: invoice.deepLink ?? buildDeepLink(invoice),
-    paymentLink: invoice.paymentLink ?? buildPaymentLink(invoice),
-    qrValue: invoice.qrValue ?? invoice.deepLink ?? buildDeepLink(invoice),
+    deepLink,
+    paymentLink,
+    qrValue: deepLink,
   };
 
   return {
@@ -211,6 +263,10 @@ async function readLocalInvoicesRaw(): Promise<MerchantInvoice[]> {
   }
 }
 
+export async function loadCachedMerchantInvoices(): Promise<MerchantInvoice[]> {
+  return mergeInvoices(await readLocalInvoicesRaw(), []);
+}
+
 async function saveInvoices(invoices: MerchantInvoice[]) {
   const normalized = invoices.map(normalizeInvoice);
   await AsyncStorage.setItem(MERCHANT_INVOICES_KEY, JSON.stringify(normalized));
@@ -223,16 +279,24 @@ async function saveOrReplaceInvoice(invoice: MerchantInvoice) {
   return normalizeInvoice(invoice);
 }
 
-async function fetchBackendInvoicesByMerchant(merchantAddress: string): Promise<MerchantInvoice[]> {
+async function fetchBackendInvoicesByMerchant(merchantAddress: string): Promise<{
+  configured: boolean;
+  ok: boolean;
+  invoices: MerchantInvoice[];
+}> {
   const backendUrl = getBackendBaseUrl();
-  if (!backendUrl) return [];
+  if (!backendUrl) return { configured: false, ok: false, invoices: [] };
 
   try {
     const response = await axios.get(`${backendUrl}/api/merchant/${merchantAddress}/history`, { timeout: 10_000 });
     const invoices = Array.isArray(response.data?.invoices) ? response.data.invoices : [];
-    return invoices.map((invoice: MerchantInvoice) => normalizeInvoice(invoice));
+    return {
+      configured: true,
+      ok: true,
+      invoices: invoices.map((invoice: MerchantInvoice) => normalizeInvoice(invoice)),
+    };
   } catch {
-    return [];
+    return { configured: true, ok: false, invoices: [] };
   }
 }
 
@@ -309,34 +373,233 @@ async function resolveBlockTimestamp(blockNumber?: bigint) {
   }
 }
 
+async function markInvoicePaidFromChain(
+  invoice: MerchantInvoice,
+  excludedTxHashes: Set<string>,
+): Promise<MerchantInvoice> {
+  if (invoice.status !== 'open' && invoice.status !== 'expired') return invoice;
+  const token = FX_TOKENS[invoice.tokenSymbol];
+  if (!token.address) return invoice;
+
+  const transfer = await findConfirmedMerchantTransfer({
+    tokenAddress: token.address as `0x${string}`,
+    merchantAddress: invoice.merchantAddress,
+    amountRaw: invoice.amountRaw,
+    createdBlockNumber: invoice.createdBlockNumber,
+    excludedTxHashes,
+  });
+  if (!transfer) return invoice;
+  if (
+    invoice.status === 'expired'
+    && (!transfer.blockTimestamp || transfer.blockTimestamp > invoice.expiresAt)
+  ) {
+    return invoice;
+  }
+
+  excludedTxHashes.add(transfer.txHash.toLowerCase());
+  const paidAt = transfer.blockTimestamp ?? Date.now();
+  const paidInvoice = normalizeInvoice({
+    ...invoice,
+    status: 'paid',
+    paidAt,
+    payerAddress: transfer.payerAddress,
+    payerTokenSymbol: invoice.tokenSymbol,
+    txHash: transfer.txHash,
+    blockTimestamp: transfer.blockTimestamp,
+    updatedAt: Date.now(),
+  });
+  await saveOrReplaceInvoice(paidInvoice);
+
+  const intentId = buildMerchantPaymentIntentId(paidInvoice.id, transfer.txHash);
+  const intent = await upsertPaymentIntent({
+    id: intentId,
+    type: 'merchant',
+    amount: paidInvoice.amount,
+    tokenSymbol: paidInvoice.tokenSymbol,
+    receiverWallet: paidInvoice.merchantAddress,
+    senderWallet: paidInvoice.payerAddress,
+    invoiceId: paidInvoice.id,
+    txHash: transfer.txHash,
+    status: 'confirmed',
+    paidAt,
+    label: paidInvoice.label,
+    note: paidInvoice.note,
+  });
+  await recordActivity({
+    id: intentId,
+    type: 'merchant_invoice',
+    amount: paidInvoice.amount,
+    token: paidInvoice.tokenSymbol,
+    direction: 'incoming',
+    status: 'confirmed',
+    timestamp: paidAt,
+    txHash: transfer.txHash,
+    sourceFeature: 'merchant',
+    counterparty: paidInvoice.payerAddress,
+    label: `Received payment: ${paidInvoice.label}`,
+    note: paidInvoice.note,
+    paymentIntentId: intent?.id ?? intentId,
+    invoiceId: paidInvoice.id,
+  });
+  safeNotify(notifyInvoicePaid(paidInvoice.id, transfer.txHash));
+  return paidInvoice;
+}
+
+async function reconcileMerchantInvoicesOnchain(invoices: MerchantInvoice[]) {
+  const excludedTxHashes = new Set(
+    invoices
+      .filter((invoice) => invoice.status === 'paid' && Boolean(invoice.txHash))
+      .map((invoice) => invoice.txHash!.toLowerCase()),
+  );
+  const reconciled: MerchantInvoice[] = [];
+  for (const invoice of invoices) {
+    // Do not keep rescanning stale legacy records whenever the create form opens.
+    if (invoice.status === 'expired' && invoice.expiresAt < Date.now() - 24 * 60 * 60_000) {
+      reconciled.push(invoice);
+      continue;
+    }
+    reconciled.push(await markInvoicePaidFromChain(invoice, excludedTxHashes));
+  }
+  return reconciled;
+}
+
 export async function loadMerchantInvoices(options?: {
   merchantAddress?: string;
   preferBackend?: boolean;
 }): Promise<MerchantInvoice[]> {
+  return (await loadMerchantInvoicesWithStatus(options)).invoices;
+}
+
+export async function loadMerchantInvoicesWithStatus(options?: {
+  merchantAddress?: string;
+  preferBackend?: boolean;
+}): Promise<MerchantInvoiceLoadResult> {
   const localInvoices = await readLocalInvoicesRaw();
   const shouldUseBackend = Boolean(options?.merchantAddress && (options?.preferBackend ?? true));
 
   if (!shouldUseBackend) {
     const normalized = mergeInvoices(localInvoices, []);
-    await saveInvoices(normalized);
-    return normalized;
+    const reconciled = await reconcileMerchantInvoicesOnchain(normalized);
+    await saveInvoices(reconciled);
+    return { invoices: reconciled, syncMode: 'local' };
   }
 
-  const backendInvoices = await fetchBackendInvoicesByMerchant(options!.merchantAddress!);
-  const merged = mergeInvoices(backendInvoices, localInvoices);
-  await saveInvoices(merged);
-  return merged;
+  const backend = await fetchBackendInvoicesByMerchant(options!.merchantAddress!);
+  const merged = mergeInvoices(backend.invoices, localInvoices);
+  let reconciled = merged;
+  try {
+    reconciled = await reconcileMerchantInvoicesOnchain(merged);
+  } catch {
+    await saveInvoices(merged);
+    return {
+      invoices: merged,
+      syncMode: 'degraded',
+      warning: 'Onchain payment status is temporarily unavailable. T Pay will check again automatically.',
+    };
+  }
+  await saveInvoices(reconciled);
+  if (!backend.configured) return { invoices: reconciled, syncMode: 'local' };
+  if (!backend.ok) {
+    return {
+      invoices: reconciled,
+      syncMode: 'degraded',
+      warning: 'Cloud sync is temporarily unavailable. Showing records saved on this device.',
+    };
+  }
+  return { invoices: reconciled, syncMode: 'synced' };
 }
 
 export async function getMerchantInvoiceById(id: string): Promise<MerchantInvoice | null> {
-  const backendInvoice = await fetchBackendInvoiceById(id);
-  if (backendInvoice) {
-    await saveOrReplaceInvoice(backendInvoice);
-    return backendInvoice;
+  const invoices = await readLocalInvoicesRaw();
+  const invoice = invoices.find((item) => item.id === id) ?? null;
+  if (invoice) {
+    const excludedTxHashes = new Set(
+      invoices
+        .filter((item) => item.id !== id && item.status === 'paid' && Boolean(item.txHash))
+        .map((item) => item.txHash!.toLowerCase()),
+    );
+    try {
+      // Active merchant requests must check Arc before waiting on an optional
+      // backend. This keeps QR settlement feedback close to block finality.
+      return await markInvoicePaidFromChain(invoice, excludedTxHashes);
+    } catch {
+      return invoice;
+    }
   }
 
-  const invoices = await readLocalInvoicesRaw();
-  return invoices.find((invoice) => invoice.id === id) ?? null;
+  const backendInvoice = await fetchBackendInvoiceById(id);
+  if (!backendInvoice) return null;
+  await saveOrReplaceInvoice(backendInvoice);
+  return backendInvoice;
+}
+
+type ParsedInvoiceRequest = Extract<ParsedPaymentRequest, { kind: 'invoice' }>;
+
+/**
+ * Imports a self-contained, verified T Pay QR on the payer's device.
+ * This is used only when the invoice is not available through backend/local
+ * sync, so cross-device checkout does not depend on shared AsyncStorage.
+ */
+export async function cacheMerchantInvoiceFromPaymentRequest(
+  request: ParsedInvoiceRequest,
+): Promise<MerchantInvoice | null> {
+  if (!request.merchant || !isAddress(request.merchant) || !request.amount) return null;
+
+  const token = resolveArcTestnetTokenMetadata({
+    symbol: request.token,
+    address: request.tokenAddress,
+    decimals: request.tokenDecimals,
+    chainId: request.chainId,
+  });
+  if (!token) return null;
+
+  let amountRaw: bigint;
+  try {
+    amountRaw = parseUnits(request.amount, token.decimals);
+  } catch {
+    return null;
+  }
+  if (amountRaw <= 0n) return null;
+  if (request.amountBaseUnits && request.amountBaseUnits !== amountRaw.toString()) return null;
+
+  const now = Date.now();
+  const createdAt = request.createdAt && request.createdAt <= now + 5 * 60_000
+    ? request.createdAt
+    : now;
+  const expiresAt = request.expiresAt && request.expiresAt > createdAt
+    ? request.expiresAt
+    : createdAt + 30 * 60_000;
+  const tokenSymbol = token.symbol as FxTokenSymbol;
+  const settleMode: MerchantSettlementMode = request.settleMode === 'contract'
+    ? 'contract'
+    : 'transfer';
+
+  const draft = {
+    id: request.invoiceId,
+    contractInvoiceId: toInvoiceBytes32(request.invoiceId),
+    merchantAddress: request.merchant,
+    tokenSymbol,
+    settlementTokenSymbol: tokenSymbol,
+    amount: request.amount,
+    amountRaw: amountRaw.toString(),
+    label: request.label?.trim() || 'Payment request',
+    displayCurrency: 'USD' as const,
+    displayAmount: request.amount,
+    status: expiresAt <= now ? 'expired' as const : 'open' as const,
+    settleMode,
+    createdAt,
+    updatedAt: now,
+    expiresAt,
+  };
+
+  const invoice = normalizeInvoice({
+    ...draft,
+    paymentLink: buildPaymentLink(draft),
+    deepLink: buildDeepLink(draft),
+    qrValue: buildDeepLink(draft),
+  });
+  await saveOrReplaceInvoice(invoice);
+  return invoice;
 }
 
 export async function createMerchantInvoice(input: CreateMerchantInvoiceInput): Promise<MerchantInvoice> {
@@ -354,6 +617,12 @@ export async function createMerchantInvoice(input: CreateMerchantInvoiceInput): 
   }
 
   const now = Date.now();
+  let createdBlockNumber: string | undefined;
+  try {
+    createdBlockNumber = (await getPublicClient().getBlockNumber()).toString();
+  } catch {
+    // Legacy bounded lookback remains available if RPC is briefly unavailable.
+  }
   const expiresAt = now + (input.expiresInMinutes ?? 30) * 60_000;
   const id = buildInvoiceId(input.merchantAddress, now);
   const amountRaw = parseUnits(input.amount, token.decimals);
@@ -374,6 +643,7 @@ export async function createMerchantInvoice(input: CreateMerchantInvoiceInput): 
     status: 'open' as const,
     settleMode: ARC_CONTRACTS.MERCHANT_SETTLEMENT && input.createOnchain ? 'contract' as const : 'transfer' as const,
     createdAt: now,
+    createdBlockNumber,
     updatedAt: now,
     expiresAt,
   };
@@ -697,14 +967,23 @@ export async function payMerchantInvoice(
 export function subscribeToMerchantInvoice(
   invoiceId: string,
   onUpdate: (invoice: MerchantInvoice | null) => void,
-  intervalMs = DEFAULT_SYNC_INTERVAL_MS,
+  intervalMs = 2_000,
+  onError?: (error: unknown) => void,
 ) {
   let active = true;
+  let inFlight = false;
 
   const run = async () => {
-    if (!active) return;
-    const invoice = await getMerchantInvoiceById(invoiceId);
-    if (active) onUpdate(invoice);
+    if (!active || inFlight) return;
+    inFlight = true;
+    try {
+      const invoice = await getMerchantInvoiceById(invoiceId);
+      if (active) onUpdate(invoice);
+    } catch (error) {
+      if (active) onError?.(error);
+    } finally {
+      inFlight = false;
+    }
   };
 
   run();
@@ -718,15 +997,27 @@ export function subscribeToMerchantInvoice(
 
 export function subscribeToMerchantInvoices(
   merchantAddress: string,
-  onUpdate: (invoices: MerchantInvoice[]) => void,
+  onUpdate: (invoices: MerchantInvoice[], syncMode?: MerchantSyncMode) => void,
   intervalMs = DEFAULT_SYNC_INTERVAL_MS,
+  onError?: (error: unknown) => void,
 ) {
   let active = true;
+  let inFlight = false;
 
   const run = async () => {
-    if (!active) return;
-    const invoices = await loadMerchantInvoices({ merchantAddress, preferBackend: true });
-    if (active) onUpdate(invoices);
+    if (!active || inFlight) return;
+    inFlight = true;
+    try {
+      const result = await loadMerchantInvoicesWithStatus({ merchantAddress, preferBackend: true });
+      if (active) {
+        onUpdate(result.invoices, result.syncMode);
+        if (result.warning) onError?.(new Error(result.warning));
+      }
+    } catch (error) {
+      if (active) onError?.(error);
+    } finally {
+      inFlight = false;
+    }
   };
 
   run();
@@ -799,15 +1090,6 @@ export function formatInvoiceTokenAmount(invoice: MerchantInvoice): string {
     maximumFractionDigits: 4,
   });
 }
-
-
-
-
-
-
-
-
-
 
 
 

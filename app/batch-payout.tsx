@@ -215,7 +215,7 @@ export default function BatchPayoutScreen() {
             </TouchableOpacity>
           ) : null}
           <TouchableOpacity style={styles.primaryButton} onPress={() => router.replace('/(tabs)/merchant')}>
-            <Text style={styles.primaryText}>Back to Business</Text>
+            <Text style={styles.primaryText}>Back to Merchant</Text>
           </TouchableOpacity>
         </View>
       </SafeAreaView>

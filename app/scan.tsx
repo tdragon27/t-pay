@@ -126,7 +126,28 @@ export default function ScanScreen() {
 
       Toast.show({ type: 'success', text1: 'Invoice detected', text2: request.invoiceId });
 
-      router.replace({ pathname: '/pay' as any, params: { invoiceId: request.invoiceId } });
+      const payParams: Record<string, string> = { invoiceId: request.invoiceId };
+      const inlineValues = {
+        merchant: request.merchant,
+        amount: request.amount,
+        token: request.token,
+        tokenAddress: request.tokenAddress,
+        tokenDecimals: request.tokenDecimals,
+        chainId: request.chainId,
+        amountBaseUnits: request.amountBaseUnits,
+        requestId: request.requestId,
+        createdAt: request.createdAt,
+        expiresAt: request.expiresAt,
+        settleMode: request.settleMode,
+        label: request.label,
+      };
+      Object.entries(inlineValues).forEach(([key, value]) => {
+        if (value !== undefined && value !== null && value !== '') {
+          payParams[key] = String(value);
+        }
+      });
+
+      router.replace({ pathname: '/pay' as any, params: payParams });
 
       return;
 

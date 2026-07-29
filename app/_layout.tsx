@@ -1,11 +1,12 @@
 ﻿import '../global.css';
 
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Platform, StyleSheet, Text, View } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { FullWindowOverlay } from 'react-native-screens';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import Toast from 'react-native-toast-message';
@@ -133,7 +134,7 @@ function RootNavigator() {
       <Stack.Screen name="bridge" options={modal} />
       <Stack.Screen name="faucet" options={modal} />
       <Stack.Screen name="fx" options={modal} />
-      <Stack.Screen name="merchant" options={modal} />
+      <Stack.Screen name="merchant-request" options={modal} />
       <Stack.Screen name="merchant-pos" options={modal} />
       <Stack.Screen name="merchant-analytics" options={modal} />
       <Stack.Screen name="markets" options={modal} />
@@ -153,6 +154,11 @@ function RootNavigator() {
       <Stack.Screen name="insights" options={modal} />
     </Stack>
   );
+}
+
+function GlobalToast() {
+  const toast = <Toast config={toastConfig} />;
+  return Platform.OS === 'ios' ? <FullWindowOverlay>{toast}</FullWindowOverlay> : toast;
 }
 
 const styles = StyleSheet.create({
@@ -214,7 +220,7 @@ export default function RootLayout() {
             <StatusBar style="light" backgroundColor="#0A0A0F" />
             <OfflineBanner />
             <RootNavigator />
-            <Toast config={toastConfig} />
+            <GlobalToast />
           </View>
         </NetworkProvider>
       </SafeAreaProvider>

@@ -45,7 +45,7 @@ import {
 } from '@/lib/wallet';
 import { saveAddress, markOnboardingComplete } from '@/utils/storage';
 import { useWalletStore } from '@/store/walletStore';
-import { FontFamily } from '@/constants/theme';
+import { FontFamily, Layout, Typography } from '@/constants/theme';
 
 // --- Types --------------------------------------------------------------------
 
@@ -455,7 +455,7 @@ export default function CreateWalletScreen() {
 
 const styles = StyleSheet.create({
   container:    { flex: 1, backgroundColor: '#0A0A0F' },
-  scroll:       { padding: 24, paddingBottom: 56 },
+  scroll:       { width: '100%', maxWidth: 480, alignSelf: 'center', padding: Layout.screenPadding, paddingBottom: 56 },
 
   // Loading screens
   center: {
@@ -466,32 +466,30 @@ const styles = StyleSheet.create({
     padding:        32,
   },
   loadingTitle: {
-    fontFamily: FontFamily.displaySemiBold, fontSize:   18,
     color:      '#F0F0FF',
+    ...Typography.sectionTitle,
     marginTop:  24,
   },
   loadingSub: {
-    fontSize:   14,
     color:      '#9090B0',
+    ...Typography.body,
     textAlign:  'center',
   },
 
   // Header
   backBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 24, alignSelf: 'flex-start' },
   backText: {
-    fontWeight: '500', fontSize:   15,
+    fontFamily: FontFamily.bodyMedium, fontSize: 15,
     color:      '#9090B0',
   },
   title: {
-    fontFamily: FontFamily.displayBold, fontSize:    26,
     color:       '#F0F0FF',
+    ...Typography.screenTitle,
     marginBottom: 12,
   },
   subtitle: {
-    fontFamily: FontFamily.body,
-    fontSize:    14,
     color:       '#9090B0',
-    lineHeight:  22,
+    ...Typography.body,
     marginBottom: 20,
   },
   danger: { color: '#FF4D6A' },
@@ -553,8 +551,9 @@ const styles = StyleSheet.create({
   },
   revealEye:  { marginBottom: 4 },
   revealTitle: {
-    fontFamily: FontFamily.bodySemiBold, fontSize:   16,
     color:      '#F0F0FF',
+    ...Typography.cardTitle,
+    fontSize: 16,
   },
   revealSub: {
     fontSize:   13,
@@ -586,7 +585,7 @@ const styles = StyleSheet.create({
     minWidth:   14,
   },
   wordText: {
-    fontWeight: '700', fontSize:   13,
+    fontFamily: FontFamily.bodySemiBold, fontSize: 13,
     color:      '#F0F0FF',
   },
 
@@ -601,7 +600,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.03)',
   },
   copyBtnText: {
-    fontWeight: '500', fontSize:   14,
+    fontFamily: FontFamily.bodyMedium, fontSize: 14,
     color:      '#9090B0',
   },
 
@@ -643,7 +642,7 @@ const styles = StyleSheet.create({
   continueBtnDisabled: { opacity: 0.6 },
   continueGrad:        { paddingVertical: 18, alignItems: 'center', minHeight: 56, justifyContent: 'center' },
   continueBtnText: {
-    fontWeight: '700', fontSize:   16,
+    fontFamily: FontFamily.bodySemiBold, fontSize: 16,
     color:      '#fff',
   },
   continueBtnTextDim: { color: '#9090B0' },
@@ -688,8 +687,8 @@ const styles = StyleSheet.create({
     gap:        10,
   },
   successTitle: {
-    fontFamily: FontFamily.displayBold, fontSize:   28,
     color:      '#F0F0FF',
+    ...Typography.screenTitle,
   },
   successSub: {
     fontSize:   15,
@@ -734,7 +733,7 @@ const styles = StyleSheet.create({
     borderRadius:    16,
   },
   successBtnText: {
-    fontWeight: '700', fontSize:   16,
+    fontFamily: FontFamily.bodySemiBold, fontSize: 16,
     color:      '#fff',
   },
 });

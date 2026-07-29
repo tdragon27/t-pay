@@ -22,7 +22,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { FontFamily } from '@/constants/theme';
+import { FontFamily, Layout, Radius, Typography } from '@/constants/theme';
 
 export default function WelcomeScreen() {
   const router = useRouter();
@@ -153,7 +153,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#07080E',
-    paddingHorizontal: 24,
+    paddingHorizontal: Layout.screenPadding,
   },
   bgGrid: {
     ...StyleSheet.absoluteFillObject,
@@ -164,7 +164,7 @@ const styles = StyleSheet.create({
     width: 320,
     height: 320,
     borderRadius: 160,
-    opacity: 0.42,
+    opacity: 0.3,
   },
   softOrbTop: {
     top: -120,
@@ -188,7 +188,7 @@ const styles = StyleSheet.create({
   },
   brandBlock: {
     alignItems: 'center',
-    marginBottom: 52,
+    marginBottom: 44,
   },
   brandBlockCompact: {
     marginBottom: 34,
@@ -199,42 +199,42 @@ const styles = StyleSheet.create({
     width: 150,
     height: 150,
     borderRadius: 75,
-    backgroundColor: 'rgba(0, 212, 255, 0.13)',
+    backgroundColor: 'rgba(0, 212, 255, 0.09)',
   },
   logoHalo: {
-    width: 96,
-    height: 96,
-    borderRadius: 32,
+    width: 88,
+    height: 88,
+    borderRadius: Radius.xl,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 20,
+    marginBottom: 18,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.08)',
   },
   logoCard: {
-    width: 66,
-    height: 66,
-    borderRadius: 22,
+    width: 60,
+    height: 60,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#00D4FF',
-    shadowOpacity: 0.28,
-    shadowRadius: 24,
+    shadowOpacity: 0.2,
+    shadowRadius: 20,
     shadowOffset: { width: 0, height: 10 },
     elevation: 10,
   },
   logoMark: {
     color: '#FFFFFF',
-    fontFamily: FontFamily.displayBold,
-    fontSize: 34,
-    letterSpacing: -1.2,
+    fontFamily: FontFamily.displaySemiBold,
+    fontSize: 30,
+    letterSpacing: -0.7,
   },
   brandName: {
     color: '#F6F8FF',
-    fontFamily: FontFamily.displayBold,
-    fontSize: 36,
-    lineHeight: 42,
-    letterSpacing: -1.1,
+    fontFamily: FontFamily.displaySemiBold,
+    fontSize: 31,
+    lineHeight: 37,
+    letterSpacing: -0.75,
   },
   testnetBadge: {
     marginTop: 12,
@@ -266,15 +266,15 @@ const styles = StyleSheet.create({
   },
   heroLine: {
     color: '#F6F8FF',
-    fontFamily: FontFamily.displayBold,
-    fontSize: 34,
-    lineHeight: 40,
-    letterSpacing: -1.15,
+    fontFamily: FontFamily.displaySemiBold,
+    fontSize: 31,
+    lineHeight: 37,
+    letterSpacing: -0.8,
     textAlign: 'center',
   },
   heroLineNarrow: {
-    fontSize: 31,
-    lineHeight: 37,
+    fontSize: 28,
+    lineHeight: 34,
   },
   heroAccent: {
     color: '#19E6FF',
@@ -283,9 +283,7 @@ const styles = StyleSheet.create({
     maxWidth: 330,
     marginTop: 18,
     color: '#9B9DB8',
-    fontFamily: FontFamily.body,
-    fontSize: 15,
-    lineHeight: 22,
+    ...Typography.body,
     textAlign: 'center',
   },
   actions: {
@@ -295,26 +293,24 @@ const styles = StyleSheet.create({
   },
   primaryButton: {
     width: '100%',
-    minHeight: 58,
-    borderRadius: 20,
+    minHeight: Layout.controlHeight,
+    borderRadius: Radius.lg,
     overflow: 'hidden',
     shadowColor: '#00D4FF',
-    shadowOpacity: 0.26,
-    shadowRadius: 22,
+    shadowOpacity: 0.2,
+    shadowRadius: 18,
     shadowOffset: { width: 0, height: 10 },
     elevation: 8,
   },
   primaryGradient: {
-    minHeight: 58,
+    minHeight: Layout.controlHeight,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 20,
+    borderRadius: Radius.lg,
   },
   primaryText: {
     color: '#061018',
-    fontFamily: FontFamily.bodySemiBold,
-    fontSize: 16,
-    letterSpacing: -0.1,
+    ...Typography.button,
   },
   secondaryButton: {
     width: '100%',

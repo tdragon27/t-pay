@@ -22,13 +22,17 @@ import { buildCrosschainPayPlan } from '@/services/crosschainPayService';
 import { assessPaymentRisk } from '@/services/riskService';
 import { useWalletStore } from '@/store/walletStore';
 import {
-  getMerchantInvoiceById,
+  cacheMerchantInvoiceFromPaymentRequest,
+
+  getMerchantInvoiceById,
   loadMerchantInvoices,
   payMerchantInvoice,
   subscribeToMerchantInvoice,
   type MerchantInvoice,
 } from '@/services/merchantService';
-import { formatCurrency, shortenAddress } from '@/utils/format';
+import { parsePaymentRequest } from '@/services/paymentRequestService';
+
+import { formatCurrency, shortenAddress } from '@/utils/format';
 
 function TokenSelector({
   value,
@@ -61,9 +65,35 @@ function TokenSelector({
   );
 }
 
-export default function PayInvoiceScreen() {
+type PayRouteParams = {
+  invoiceId?: string;
+  merchant?: string;
+  amount?: string;
+  token?: string;
+  tokenAddress?: string;
+  tokenDecimals?: string;
+  chainId?: string;
+  amountBaseUnits?: string;
+  requestId?: string;
+  createdAt?: string;
+  expiresAt?: string;
+  settleMode?: string;
+  label?: string;
+};
+
+function parseInlineInvoiceParams(params: PayRouteParams) {
+  if (!params.invoiceId) return null;
+  const query = new URLSearchParams({ v: '2', type: 'invoice' });
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== '') query.set(key, value);
+  });
+  const request = parsePaymentRequest(`tpay:///pay?${query.toString()}`);
+  return request.kind === 'invoice' ? request : null;
+}
+
+export default function PayInvoiceScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ invoiceId?: string }>();
+  const params = useLocalSearchParams<PayRouteParams>();
   const { address, usdcBalanceFormatted } = useWalletStore();
   const { balances, totalUSD: externalUsdcTotal, isRefreshing: fundingRefreshing, refresh: refreshFunding } = useMultiChainBalance(address);
   const supportedTokens = useMemo(() => getArcSupportedFxTokenSymbols(), []);
@@ -107,7 +137,13 @@ export default function PayInvoiceScreen() {
         return;
       }
 
-      const found = await getMerchantInvoiceById(params.invoiceId);
+      let found = await getMerchantInvoiceById(params.invoiceId);
+      if (!found) {
+        const inlineRequest = parseInlineInvoiceParams(params);
+        if (inlineRequest) {
+          found = await cacheMerchantInvoiceFromPaymentRequest(inlineRequest);
+        }
+      }
       if (!active) return;
 
       if (!found) {
@@ -123,7 +159,23 @@ export default function PayInvoiceScreen() {
     return () => {
       active = false;
     };
-  }, [params.invoiceId, supportedTokens, address]);
+  }, [
+    params.invoiceId,
+    params.merchant,
+    params.amount,
+    params.token,
+    params.tokenAddress,
+    params.tokenDecimals,
+    params.chainId,
+    params.amountBaseUnits,
+    params.requestId,
+    params.createdAt,
+    params.expiresAt,
+    params.settleMode,
+    params.label,
+    supportedTokens,
+    address,
+  ]);
 
   useEffect(() => {
     if (!params.invoiceId) return;
@@ -221,7 +273,7 @@ export default function PayInvoiceScreen() {
             <Text style={styles.landingSub}>Scan a T Pay QR, open a payment link, or choose one of your recent open payment requests below.</Text>
             <View style={styles.landingActions}>
               <Button label="Scan QR" onPress={() => router.push('/scan')} style={{ flex: 1 }} />
-              <Button label="Merchant QR" variant="secondary" onPress={() => router.push('/merchant')} style={{ flex: 1 }} />
+              <Button label="Merchant QR" variant="secondary" onPress={() => router.push('/merchant-request' as any)} style={{ flex: 1 }} />
             </View>
           </Card>
 

@@ -46,33 +46,29 @@ async function buildOnChainTransactions(address: `0x${string}`): Promise<CachedT
   const fromBlock = latestBlock > TX_LOOKBACK_BLOCKS ? latestBlock - TX_LOOKBACK_BLOCKS : 0n;
   const transferEvent = ERC20_ABI.find((item: any) => item.type === 'event' && item.name === 'Transfer') as any;
 
-  const [sentLogs, receivedLogs] = await Promise.all([
-    client.getLogs({
-      address: TOKEN_ADDRESSES.ARC_USDC,
-      event: transferEvent,
-      args: { from: address },
-      fromBlock,
-      toBlock: 'latest',
-    }),
-    client.getLogs({
-      address: TOKEN_ADDRESSES.ARC_USDC,
-      event: transferEvent,
-      args: { to: address },
-      fromBlock,
-      toBlock: 'latest',
-    }),
-  ]);
+  const sentLogs = await client.getLogs({
+    address: TOKEN_ADDRESSES.ARC_USDC,
+    event: transferEvent,
+    args: { from: address },
+    fromBlock,
+    toBlock: 'latest',
+  });
+  const receivedLogs = await client.getLogs({
+    address: TOKEN_ADDRESSES.ARC_USDC,
+    event: transferEvent,
+    args: { to: address },
+    fromBlock,
+    toBlock: 'latest',
+  });
 
   const logs = [...sentLogs, ...receivedLogs].filter((log) => log.transactionHash && log.blockNumber);
   const blockNumbers = Array.from(new Set(logs.map((log) => log.blockNumber!.toString())));
   const blockTimestamps = new Map<string, number>();
 
-  await Promise.all(
-    blockNumbers.map(async (blockNumber) => {
-      const block = await client.getBlock({ blockNumber: BigInt(blockNumber) });
-      blockTimestamps.set(blockNumber, Number(block.timestamp));
-    }),
-  );
+  for (const blockNumber of blockNumbers) {
+    const block = await client.getBlock({ blockNumber: BigInt(blockNumber) });
+    blockTimestamps.set(blockNumber, Number(block.timestamp));
+  }
 
   const normalizedAddress = address.toLowerCase();
 

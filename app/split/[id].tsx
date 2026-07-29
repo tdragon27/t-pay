@@ -3,8 +3,6 @@ import { Alert, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } fr
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import * as Clipboard from 'expo-clipboard';
-import * as Haptics from 'expo-haptics';
 import QRCode from 'react-native-qrcode-svg';
 import Toast from 'react-native-toast-message';
 import { Button } from '@/components/ui/Button';
@@ -15,6 +13,8 @@ import { useSplitBills } from '@/hooks/useSplitBills';
 import { buildSplitPaymentLink, cancelSplitBill, splitLifecycleStatus, splitProgress, type SplitBill } from '@/services/splitBillService';
 import { shortenAddress } from '@/utils/format';
 import { safeBack } from '@/utils/navigation';
+import { copyToClipboard } from '@/utils/copyToClipboard';
+import { copyWalletAddress } from '@/utils/copyWalletAddress';
 
 const QR_SIZE = 224;
 
@@ -50,9 +50,12 @@ export default function SplitDetailScreen() {
 
   async function copyLink() {
     if (!paymentLink) return;
-    await Clipboard.setStringAsync(paymentLink);
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    Toast.show({ type: 'success', text1: 'Payment link copied' });
+    await copyToClipboard(paymentLink, { successMessage: 'Payment link copied' });
+  }
+
+  async function copyWallet() {
+    if (!split?.receiverWallet) return;
+    await copyWalletAddress(split.receiverWallet);
   }
 
   async function shareLink() {
@@ -142,6 +145,19 @@ export default function SplitDetailScreen() {
           <View style={styles.qrShell}>
             <QRCode value={paymentLink} size={QR_SIZE} color={Colors.text1} backgroundColor={Colors.surface} />
           </View>
+          <TouchableOpacity style={styles.walletCopyRow} onPress={copyWallet} activeOpacity={0.78}>
+            <View style={styles.walletCopyIcon}>
+              <Ionicons name="wallet-outline" size={17} color={Colors.primary} />
+            </View>
+            <View style={styles.walletCopyTextGroup}>
+              <Text style={styles.walletCopyLabel}>Receiver wallet</Text>
+              <Text style={styles.walletCopyAddress} numberOfLines={1}>{split.receiverWallet}</Text>
+            </View>
+            <View style={styles.walletCopyAction}>
+              <Ionicons name="copy-outline" size={15} color={Colors.primary} />
+              <Text style={styles.walletCopyActionText}>Copy wallet</Text>
+            </View>
+          </TouchableOpacity>
           <Text style={styles.linkText} numberOfLines={2}>{paymentLink}</Text>
           <View style={styles.actionGrid}>
             <Button label="Copy Link" onPress={copyLink} style={styles.actionButton} />
@@ -262,6 +278,13 @@ const styles = StyleSheet.create({
   sectionTitle: { color: Colors.text1, fontSize: FontSize.md, fontWeight: '900' },
   sectionSub: { color: Colors.text2, fontSize: FontSize.xs, marginTop: 3 },
   qrShell: { alignSelf: 'center', padding: 18, borderRadius: 28, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border },
+  walletCopyRow: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 9, borderRadius: Radius.lg, backgroundColor: Colors.elevated, borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.border },
+  walletCopyIcon: { width: 34, height: 34, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primaryGlow },
+  walletCopyTextGroup: { flex: 1, minWidth: 0 },
+  walletCopyLabel: { color: Colors.text2, fontSize: FontSize.xs, fontWeight: '700' },
+  walletCopyAddress: { color: Colors.text3, fontSize: 11, marginTop: 3 },
+  walletCopyAction: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 7, borderRadius: Radius.full, backgroundColor: Colors.primaryGlow },
+  walletCopyActionText: { color: Colors.primary, fontSize: FontSize.xs, fontWeight: '800' },
   linkText: { color: Colors.text3, fontSize: FontSize.xs, lineHeight: 17, textAlign: 'center' },
   actionGrid: { flexDirection: 'row', gap: 10 },
   actionButton: { flex: 1 },

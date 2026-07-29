@@ -1,7 +1,34 @@
 // services/paymentRequestService.ts
 // Smart QR v2 parser/builder for T Pay checkout, requests, split bills, markets, and wallet sends.
 
+import { ARC_TESTNET_DEFAULTS } from '../constants/chains';
+import { resolveArcTestnetTokenMetadata } from '../constants/tokens';
+
 export type SmartQrType = 'invoice' | 'pay' | 'request' | 'split' | 'market' | 'send' | 'profile' | 'merchant';
+
+export interface SmartQrTokenMetadata {
+  token?: string;
+  tokenAddress?: string;
+  tokenDecimals?: number;
+  chainId?: number;
+  amountBaseUnits?: string;
+  requestId?: string;
+  createdAt?: number;
+  expiresAt?: number;
+  status?: 'draft' | 'pending' | 'confirmed' | 'expired' | 'cancelled';
+}
+
+interface ParsedSmartQrTokenMetadata {
+  token: string;
+  tokenAddress: `0x${string}`;
+  tokenDecimals: number;
+  chainId: number;
+  amountBaseUnits?: string;
+  requestId?: string;
+  createdAt?: number;
+  expiresAt?: number;
+  status?: SmartQrTokenMetadata['status'];
+}
 
 export type ParsedPaymentRequest =
   | {
@@ -10,6 +37,15 @@ export type ParsedPaymentRequest =
       merchant?: `0x${string}`;
       amount?: string;
       token?: string;
+      tokenAddress?: `0x${string}`;
+      tokenDecimals?: number;
+      chainId?: number;
+      amountBaseUnits?: string;
+      requestId?: string;
+      createdAt?: number;
+      expiresAt?: number;
+      status?: SmartQrTokenMetadata['status'];
+      settleMode?: 'contract' | 'transfer';
       label?: string;
       raw: string;
     }
@@ -24,6 +60,11 @@ export type ParsedPaymentRequest =
       address: `0x${string}`;
       amount?: string;
       token?: string;
+      tokenAddress?: `0x${string}`;
+      tokenDecimals?: number;
+      chainId?: number;
+      amountBaseUnits?: string;
+      requestId?: string;
       label?: string;
       raw: string;
     }
@@ -32,6 +73,13 @@ export type ParsedPaymentRequest =
       address: `0x${string}`;
       amount?: string;
       token?: string;
+      tokenAddress?: `0x${string}`;
+      tokenDecimals?: number;
+      chainId?: number;
+      amountBaseUnits?: string;
+      requestId?: string;
+      createdAt?: number;
+      status?: SmartQrTokenMetadata['status'];
       label?: string;
       raw: string;
     }
@@ -40,6 +88,11 @@ export type ParsedPaymentRequest =
       address: `0x${string}`;
       amount?: string;
       token?: string;
+      tokenAddress?: `0x${string}`;
+      tokenDecimals?: number;
+      chainId?: number;
+      amountBaseUnits?: string;
+      requestId?: string;
       label?: string;
       splitId?: string;
       participantId?: string;
@@ -64,11 +117,18 @@ export type ParsedPaymentRequest =
     };
 
 export type SmartQrPayload =
-  | { type: 'invoice'; invoiceId: string; merchant?: string; amount?: string; token?: string; label?: string }
-  | { type: 'request'; address: string; amount?: string; token?: string; label?: string }
-  | { type: 'split'; address: string; amount?: string; token?: string; label?: string; splitId?: string; participantId?: string }
+  | ({
+      type: 'invoice';
+      invoiceId: string;
+      merchant?: string;
+      amount?: string;
+      label?: string;
+      settleMode?: 'contract' | 'transfer';
+    } & SmartQrTokenMetadata)
+  | ({ type: 'request'; address: string; amount?: string; label?: string } & SmartQrTokenMetadata)
+  | ({ type: 'split'; address: string; amount?: string; label?: string; splitId?: string; participantId?: string } & SmartQrTokenMetadata)
   | { type: 'market'; marketId: string; label?: string }
-  | { type: 'send'; address: string; amount?: string; token?: string; label?: string }
+  | ({ type: 'send'; address: string; amount?: string; label?: string } & SmartQrTokenMetadata)
   | { type: 'profile'; address: string; label?: string }
   | { type: 'merchant'; merchant: string; label?: string };
 
@@ -108,6 +168,99 @@ function normalizeAmount(rawAmount?: string) {
   const trimmed = rawAmount.trim().replace(/,/g, '');
   if (!/^\d+(\.\d+)?$/.test(trimmed)) return undefined;
   return trimmed;
+}
+
+function optionalInteger(value?: string | number | null) {
+  if (value == null || value === '') return undefined;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : undefined;
+}
+
+export function paymentRequestAmountToBaseUnits(amount: string, decimals: number): string | null {
+  const normalized = normalizeAmount(amount);
+  if (!normalized || !Number.isInteger(decimals) || decimals < 0 || decimals > 255) return null;
+
+  const [whole = '0', fraction = ''] = normalized.split('.');
+  if (fraction.length > decimals) return null;
+  try {
+    const scale = 10n ** BigInt(decimals);
+    return (BigInt(whole) * scale + BigInt(fraction.padEnd(decimals, '0') || '0')).toString();
+  } catch {
+    return null;
+  }
+}
+
+export function matchesPaymentRequestTransfer(input: {
+  requestChainId: number;
+  observedChainId: number;
+  requestTokenAddress: string;
+  observedTokenAddress: string;
+  recipientAddress: string;
+  observedRecipientAddress: string;
+  amountBaseUnits: string;
+  observedValue: bigint;
+}) {
+  if (input.requestChainId !== input.observedChainId) return false;
+  if (input.requestTokenAddress.toLowerCase() !== input.observedTokenAddress.toLowerCase()) return false;
+  if (input.recipientAddress.toLowerCase() !== input.observedRecipientAddress.toLowerCase()) return false;
+  if (!/^\d+$/.test(input.amountBaseUnits)) return false;
+  return input.observedValue >= BigInt(input.amountBaseUnits);
+}
+
+function resolvePaymentTokenMetadata(input: SmartQrTokenMetadata & { amount?: string }, defaultSymbol = 'USDC'):
+  | { ok: true; metadata: ParsedSmartQrTokenMetadata }
+  | { ok: false; reason: string } {
+  const token = resolveArcTestnetTokenMetadata({
+    symbol: input.token ?? defaultSymbol,
+    address: input.tokenAddress,
+    decimals: input.tokenDecimals,
+    chainId: input.chainId ?? ARC_TESTNET_DEFAULTS.CHAIN_ID,
+  });
+
+  if (!token) {
+    return { ok: false, reason: 'Payment token metadata does not match a supported Arc Testnet asset.' };
+  }
+
+  const amount = normalizeAmount(input.amount);
+  const computedBaseUnits = amount ? paymentRequestAmountToBaseUnits(amount, token.decimals) : undefined;
+  if (amount && !computedBaseUnits) {
+    return { ok: false, reason: `Payment amount exceeds ${token.symbol} decimal precision.` };
+  }
+  if (input.amountBaseUnits && !/^\d+$/.test(input.amountBaseUnits)) {
+    return { ok: false, reason: 'Payment amount base units are invalid.' };
+  }
+  if (input.amountBaseUnits && computedBaseUnits && input.amountBaseUnits !== computedBaseUnits) {
+    return { ok: false, reason: 'Payment amount does not match its token base units.' };
+  }
+
+  return {
+    ok: true,
+    metadata: {
+      token: token.symbol,
+      tokenAddress: token.contractAddress,
+      tokenDecimals: token.decimals,
+      chainId: token.chainId,
+      amountBaseUnits: input.amountBaseUnits ?? computedBaseUnits ?? undefined,
+      requestId: input.requestId,
+      createdAt: optionalInteger(input.createdAt),
+      expiresAt: optionalInteger(input.expiresAt),
+      status: input.status,
+    },
+  };
+}
+
+function tokenMetadataFromQuery(raw: string): SmartQrTokenMetadata {
+  return {
+    token: firstValue(raw, ['token', 'symbol']),
+    tokenAddress: firstValue(raw, ['tokenAddress', 'token_address', 'contractAddress', 'contract']),
+    tokenDecimals: optionalInteger(firstValue(raw, ['tokenDecimals', 'token_decimals', 'decimals'])),
+    chainId: optionalInteger(firstValue(raw, ['chainId', 'chain_id'])),
+    amountBaseUnits: firstValue(raw, ['amountBaseUnits', 'amount_base_units', 'rawAmount']),
+    requestId: firstValue(raw, ['requestId', 'request_id']),
+    createdAt: optionalInteger(firstValue(raw, ['createdAt', 'created_at'])),
+    expiresAt: optionalInteger(firstValue(raw, ['expiresAt', 'expires_at'])),
+    status: firstValue(raw, ['status']) as SmartQrTokenMetadata['status'],
+  };
 }
 
 function firstValue(raw: string, names: string[]) {
@@ -155,7 +308,19 @@ function parseJsonPayload(raw: string): ParsedPaymentRequest | null {
 function parseSmartPayload(payload: SmartQrPayload, raw: string): ParsedPaymentRequest {
   if (payload.type === 'invoice' && payload.invoiceId) {
     const merchant = payload.merchant?.match(ADDRESS_RE)?.[0] as `0x${string}` | undefined;
-    return { kind: 'invoice', invoiceId: payload.invoiceId, merchant, amount: normalizeAmount(payload.amount), token: payload.token, label: payload.label, raw };
+    const amount = normalizeAmount(payload.amount);
+    const resolved = resolvePaymentTokenMetadata({ ...payload, amount });
+    if (!resolved.ok) return { kind: 'unknown', reason: resolved.reason, raw };
+    return {
+      kind: 'invoice',
+      invoiceId: payload.invoiceId,
+      merchant,
+      amount,
+      ...resolved.metadata,
+      settleMode: payload.settleMode,
+      label: payload.label,
+      raw,
+    };
   }
 
   if (payload.type === 'market' && payload.marketId) {
@@ -166,9 +331,12 @@ function parseSmartPayload(payload: SmartQrPayload, raw: string): ParsedPaymentR
     const address = payload.address?.match(ADDRESS_RE)?.[0] as `0x${string}` | undefined;
     if (!address) return { kind: 'unknown', reason: 'Smart QR address is invalid.', raw };
     if (payload.type === 'profile') return { kind: 'profile', address, label: payload.label, raw };
-    if (payload.type === 'request') return { kind: 'request', address, amount: normalizeAmount(payload.amount), token: payload.token, label: payload.label, raw };
-    if (payload.type === 'split') return { kind: 'split', address, amount: normalizeAmount(payload.amount), token: payload.token, label: payload.label, splitId: payload.splitId, participantId: payload.participantId, raw };
-    return { kind: 'send', address, amount: normalizeAmount(payload.amount), token: payload.token, label: payload.label, raw };
+    const amount = normalizeAmount(payload.amount);
+    const resolved = resolvePaymentTokenMetadata({ ...payload, amount });
+    if (!resolved.ok) return { kind: 'unknown', reason: resolved.reason, raw };
+    if (payload.type === 'request') return { kind: 'request', address, amount, ...resolved.metadata, label: payload.label, raw };
+    if (payload.type === 'split') return { kind: 'split', address, amount, ...resolved.metadata, label: payload.label, splitId: payload.splitId, participantId: payload.participantId, raw };
+    return { kind: 'send', address, amount, ...resolved.metadata, label: payload.label, raw };
   }
 
   if (payload.type === 'merchant') {
@@ -188,7 +356,9 @@ export function buildSmartQrLink(payload: SmartQrPayload) {
     params.set(key, String(value));
   });
 
-  return `tpay://${path}?${params.toString()}`;
+  // Triple-slash keeps `pay` as a path (rather than a URL host), which lets
+  // Expo Router preserve query parameters when iOS opens the link from Camera.
+  return `tpay:///${path}?${params.toString()}`;
 }
 
 export function parsePaymentRequest(input: string): ParsedPaymentRequest {
@@ -220,12 +390,16 @@ export function parsePaymentRequest(input: string): ParsedPaymentRequest {
 
   if (invoiceId && looksLikePayRoute) {
     const merchant = queryAddress(raw, ['merchant', 'merchantAddress']);
+    const amount = normalizeAmount(firstValue(raw, ['amount', 'value']));
+    const resolved = resolvePaymentTokenMetadata({ ...tokenMetadataFromQuery(raw), amount });
+    if (!resolved.ok) return { kind: 'unknown', reason: resolved.reason, raw };
     return {
       kind: 'invoice',
       invoiceId,
       merchant,
-      amount: normalizeAmount(firstValue(raw, ['amount', 'value'])),
-      token: firstValue(raw, ['token', 'symbol']),
+      amount,
+      ...resolved.metadata,
+      settleMode: firstValue(raw, ['settleMode', 'settle_mode']) === 'contract' ? 'contract' : 'transfer',
       label: firstValue(raw, ['label', 'memo', 'note']),
       raw,
     };
@@ -247,7 +421,10 @@ export function parsePaymentRequest(input: string): ParsedPaymentRequest {
   if (looksLikeRequest) {
     const address = queryAddress(raw, ['address', 'recipient', 'to', 'payee', 'requester']);
     if (address) {
-      return { kind: 'request', address, amount: normalizeAmount(firstValue(raw, ['amount', 'value'])), token: firstValue(raw, ['token', 'symbol']) ?? 'USDC', label: firstValue(raw, ['label', 'memo', 'note']), raw };
+      const amount = normalizeAmount(firstValue(raw, ['amount', 'value']));
+      const resolved = resolvePaymentTokenMetadata({ ...tokenMetadataFromQuery(raw), amount });
+      if (!resolved.ok) return { kind: 'unknown', reason: resolved.reason, raw };
+      return { kind: 'request', address, amount, ...resolved.metadata, label: firstValue(raw, ['label', 'memo', 'note']), raw };
     }
   }
 
@@ -255,7 +432,10 @@ export function parsePaymentRequest(input: string): ParsedPaymentRequest {
   if (looksLikeSplit) {
     const address = queryAddress(raw, ['address', 'recipient', 'to', 'collector']);
     if (address) {
-      return { kind: 'split', address, amount: normalizeAmount(firstValue(raw, ['amount', 'share', 'shareAmount', 'value'])), token: firstValue(raw, ['token', 'symbol']) ?? 'USDC', label: firstValue(raw, ['label', 'memo', 'note']), splitId: firstValue(raw, ['splitId', 'split_id', 'id']), participantId: firstValue(raw, ['participantId', 'participant_id', 'partId']), raw };
+      const amount = normalizeAmount(firstValue(raw, ['amount', 'share', 'shareAmount', 'value']));
+      const resolved = resolvePaymentTokenMetadata({ ...tokenMetadataFromQuery(raw), amount });
+      if (!resolved.ok) return { kind: 'unknown', reason: resolved.reason, raw };
+      return { kind: 'split', address, amount, ...resolved.metadata, label: firstValue(raw, ['label', 'memo', 'note']), splitId: firstValue(raw, ['splitId', 'split_id', 'id']), participantId: firstValue(raw, ['participantId', 'participant_id', 'partId']), raw };
     }
   }
 
@@ -273,11 +453,18 @@ export function parsePaymentRequest(input: string): ParsedPaymentRequest {
 
   const address = raw.match(ADDRESS_RE)?.[0];
   if (address) {
+    const amount = parseEip681Amount(raw);
+    const queryMetadata = tokenMetadataFromQuery(raw);
+    const hasTokenMetadata = Boolean(queryMetadata.token || queryMetadata.tokenAddress || queryMetadata.tokenDecimals != null || queryMetadata.chainId != null);
+    const resolved = hasTokenMetadata || raw.toLowerCase().startsWith('ethereum:')
+      ? resolvePaymentTokenMetadata({ ...queryMetadata, amount })
+      : null;
+    if (resolved && !resolved.ok) return { kind: 'unknown', reason: resolved.reason, raw };
     return {
       kind: 'send',
       address: address as `0x${string}`,
-      amount: parseEip681Amount(raw),
-      token: firstValue(raw, ['token', 'symbol']) ?? (raw.toLowerCase().startsWith('ethereum:') ? 'USDC' : undefined),
+      amount,
+      ...(resolved?.ok ? resolved.metadata : {}),
       label: firstValue(raw, ['label', 'memo', 'note']),
       raw,
     };
@@ -293,6 +480,11 @@ export function buildSendParamsFromRequest(
     address: request.address,
     ...(request.kind !== 'profile' && request.amount ? { amount: request.amount } : {}),
     ...(request.kind !== 'profile' && request.token ? { token: request.token } : {}),
+    ...(request.kind !== 'profile' && request.tokenAddress ? { tokenAddress: request.tokenAddress } : {}),
+    ...(request.kind !== 'profile' && request.tokenDecimals != null ? { tokenDecimals: String(request.tokenDecimals) } : {}),
+    ...(request.kind !== 'profile' && request.chainId != null ? { chainId: String(request.chainId) } : {}),
+    ...(request.kind !== 'profile' && request.amountBaseUnits ? { amountBaseUnits: request.amountBaseUnits } : {}),
+    ...(request.kind !== 'profile' && request.requestId ? { requestId: request.requestId } : {}),
     ...(request.kind === 'split' && request.splitId ? { splitId: request.splitId } : {}),
     ...(request.kind === 'split' && request.participantId ? { participantId: request.participantId } : {}),
   };

@@ -1,34 +1,47 @@
-import React, { useState } from 'react';
+import React, { useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import LottieView from 'lottie-react-native';
-import { useReducedMotion } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 
 import { TpayMark } from '@/components/brand/TpayMark';
-import { Colors, FontFamily } from '@/constants/theme';
-
-const LOGO_ANIMATION = require('../../assets/animations/launch-logo.json');
+import { Colors, FontFamily, Typography } from '@/constants/theme';
 
 export function LaunchExperience() {
   const reduceMotion = useReducedMotion();
-  const [failed, setFailed] = useState(false);
+  const pulse = useSharedValue(0);
+
+  useEffect(() => {
+    if (reduceMotion) return;
+    pulse.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 950, easing: Easing.inOut(Easing.cubic) }),
+        withTiming(0, { duration: 950, easing: Easing.inOut(Easing.cubic) }),
+      ),
+      -1,
+      false,
+    );
+  }, [pulse, reduceMotion]);
+
+  const pulseStyle = useAnimatedStyle(() => ({
+    opacity: 0.2 + pulse.value * 0.2,
+    transform: [{ scale: 0.94 + pulse.value * 0.08 }],
+  }));
 
   return (
     <LinearGradient colors={['#06141B', Colors.bg, '#0A0914']} style={styles.screen}>
       <View style={styles.glow} />
       <View style={styles.logoStage}>
-        {!failed ? (
-          <LottieView
-            source={LOGO_ANIMATION}
-            autoPlay={!reduceMotion}
-            loop={!reduceMotion}
-            progress={reduceMotion ? 0.58 : undefined}
-            style={styles.animation}
-            onAnimationFailure={() => setFailed(true)}
-          />
-        ) : null}
+        <Animated.View style={[styles.pulseRing, pulseStyle]} />
         <View style={styles.logoMark}>
-          <TpayMark size={112} glow />
+          <TpayMark size={84} glow />
         </View>
       </View>
       <Text style={styles.title}>T Pay</Text>
@@ -45,30 +58,34 @@ const styles = StyleSheet.create({
   screen: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   glow: {
     position: 'absolute',
-    width: 300,
-    height: 300,
-    borderRadius: 150,
-    backgroundColor: 'rgba(53,213,244,0.075)',
+    width: 240,
+    height: 240,
+    borderRadius: 120,
+    backgroundColor: 'rgba(53,213,244,0.055)',
   },
   logoStage: {
-    width: 232,
-    height: 232,
+    width: 152,
+    height: 152,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  animation: {
-    ...StyleSheet.absoluteFillObject,
-    width: 232,
-    height: 232,
-    opacity: 0.78,
+  pulseRing: {
+    position: 'absolute',
+    width: 126,
+    height: 126,
+    borderRadius: 42,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(131,233,251,0.5)',
+    backgroundColor: 'rgba(53,213,244,0.045)',
   },
   logoMark: { zIndex: 2 },
   title: {
     color: Colors.text1,
-    fontFamily: FontFamily.displayBold,
-    fontSize: 32,
-    letterSpacing: -0.8,
-    marginTop: -4,
+    fontFamily: FontFamily.displaySemiBold,
+    fontSize: 30,
+    lineHeight: 36,
+    letterSpacing: -0.7,
+    marginTop: 6,
   },
   networkPill: {
     flexDirection: 'row',
@@ -91,8 +108,7 @@ const styles = StyleSheet.create({
   },
   detail: {
     color: Colors.text3,
-    fontFamily: FontFamily.body,
-    fontSize: 12,
+    ...Typography.bodySmall,
     marginTop: 10,
   },
 });

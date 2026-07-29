@@ -106,6 +106,10 @@ async function loadLocalSplitBills(): Promise<SplitBill[]> {
   return normalized;
 }
 
+export async function loadCachedSplitBills(): Promise<SplitBill[]> {
+  return loadLocalSplitBills();
+}
+
 async function saveLocalSplitBill(split: SplitBill) {
   const existing = await readLocalSplitBills();
   const next = [split, ...existing.filter((item) => item.id !== split.id)].sort((a, b) => b.createdAt - a.createdAt);

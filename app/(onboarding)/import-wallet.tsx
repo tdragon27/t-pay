@@ -28,7 +28,7 @@ import {
 } from '@/lib/wallet';
 import { saveAddress, markOnboardingComplete } from '@/utils/storage';
 import { useWalletStore } from '@/store/walletStore';
-import { Colors, FontFamily, FontSize, Spacing, Radius } from '@/constants/theme';
+import { Colors, FontFamily, FontSize, Layout, Spacing, Radius, Typography } from '@/constants/theme';
 
 type Mode = 'seed' | 'privatekey';
 
@@ -212,13 +212,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: Spacing.md,
+    paddingHorizontal: Layout.screenPadding,
     paddingVertical: Spacing.sm,
   },
   backBtn:      { padding: 8 },
-  headerTitle:  { fontFamily: FontFamily.displaySemiBold, fontSize: FontSize.lg, color: Colors.text1 },
+  headerTitle:  { ...Typography.sectionTitle, color: Colors.text1 },
   content: {
-    paddingHorizontal: Spacing.md,
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
+    paddingHorizontal: Layout.screenPadding,
     paddingBottom: Spacing.xxl,
     gap: Spacing.md,
   },
@@ -241,13 +244,13 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.elevated,
   },
   modeBtnText: {
+    fontFamily: FontFamily.bodyMedium,
     fontSize: FontSize.sm,
     color: Colors.text2,
-    fontWeight: '500',
   },
   modeBtnTextActive: {
     color: Colors.text1,
-    fontWeight: '600',
+    fontFamily: FontFamily.bodySemiBold,
   },
   infoCard: {
     flexDirection: 'row',
@@ -255,10 +258,9 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   infoText: {
-    fontSize: FontSize.sm,
     color: Colors.text2,
     flex: 1,
-    lineHeight: 20,
+    ...Typography.body,
   },
   browserNotice: {
     flexDirection: 'row',

@@ -10,6 +10,8 @@ export const STORAGE_KEYS = {
   CONTACTS: 'contacts',
   FIAT_CURRENCY: 'fiatCurrency',
   FIAT_RATES: 'tpay_fiat_rates_v1',
+  ARC_ASSET_PRICES: 'tpay_arc_asset_prices_v1',
+  ARC_TOKEN_BALANCES: 'tpay_arc_token_balances_v1',
   PENDING_TXS: 'tpay_pending_txs_v1',
   NOTIFICATION_PREFS: 'tpay_notification_prefs_v1',
   PUSH_TOKEN: 'tpay_push_token_v1',

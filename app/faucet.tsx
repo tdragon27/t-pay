@@ -82,7 +82,7 @@ export default function FaucetScreen() {
   }));
 
   async function handleCopy() {
-    const ok = await copyWalletAddress(address, { subtitle: 'Paste it on faucet.circle.com' });
+    const ok = await copyWalletAddress(address);
     if (!ok) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 2500);

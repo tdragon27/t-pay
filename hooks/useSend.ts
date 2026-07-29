@@ -1,7 +1,7 @@
 // hooks/useSend.ts - handles Arc Testnet ERC-20 sends for supported T Pay assets
 
 import { useState, useCallback } from 'react';
-import { isAddress, parseUnits, type Hex } from 'viem';
+import { formatUnits, isAddress, parseUnits, type Hex } from 'viem';
 import { createArcWalletClient, getPublicClient, ERC20_ABI } from '@/lib/viemClient';
 import { waitForSuccessfulReceipt } from '@/lib/transactionReceipt';
 import { ARC_TESTNET_DEFAULTS } from '@/constants/chains';
@@ -13,16 +13,24 @@ import { createPaymentIntent, updatePaymentIntent } from '@/services/paymentInte
 import { recordActivity } from '@/services/activityService';
 import { recordNotification } from '@/services/notificationService';
 import { formatTokenAmount } from '@/utils/format';
+import {
+  ARC_DEFAULT_PRIORITY_FEE_PER_GAS,
+  ARC_MIN_MAX_FEE_PER_GAS,
+  addArcGasLimitBuffer,
+  arcGasCostWei,
+  hasEnoughNativeUsdc,
+  maxSpendableUsdcRaw,
+} from '@/utils/arcTransfer';
 
 // Arc docs used: https://docs.arc.io/app-kit/send
 // App Kit is kept for USDC send readiness; direct ERC-20 transfer is the safe
 // path for all configured Arc Testnet assets (USDC, EURC, cirBTC).
 
-export type SendStatus = 'idle' | 'signing' | 'broadcasting' | 'confirming' | 'success' | 'error';
+export type SendStatus = 'idle' | 'signing' | 'broadcasting' | 'confirming' | 'pending' | 'success' | 'error';
 
 export interface SendResult {
   txHash: string;
-  status: 'success' | 'error';
+  status: 'success' | 'pending' | 'error';
   error?: string;
 }
 
@@ -30,7 +38,45 @@ interface SendTokenOptions {
   tokenSymbol?: SupportedArcTokenSymbol;
 }
 
-function compactErrorMessage(err: any) {
+function errorDetails(err: any): string {
+  const messages: string[] = [];
+  let current = err;
+  for (let depth = 0; current && depth < 4; depth += 1) {
+    for (const value of [current.shortMessage, current.message, current.details]) {
+      if (typeof value === 'string' && value.trim()) messages.push(value.trim());
+    }
+    current = current.cause;
+  }
+  return messages.join(' | ');
+}
+
+function isRevertedTransaction(err: any): boolean {
+  return /mined but reverted|transaction reverted|execution reverted/i.test(errorDetails(err));
+}
+
+function compactErrorMessage(err: any, submitted = false) {
+  const details = errorDetails(err);
+  const normalized = details.toLowerCase();
+
+  if (submitted && !isRevertedTransaction(err)) {
+    return 'Transaction submitted. Arc RPC confirmation is temporarily unavailable. Check the explorer before sending again.';
+  }
+  if (/user rejected|user denied|rejected the request|request rejected/.test(normalized)) {
+    return 'Transaction cancelled. You rejected the signing request.';
+  }
+  if (/insufficient funds|exceeds the balance|gas required exceeds/.test(normalized)) {
+    return 'Not enough USDC to cover the transfer and Arc network fee.';
+  }
+  if (/arc gas reserve|arc network fee after reserving gas/.test(normalized)) {
+    return err?.message ?? 'Not enough USDC to cover the transfer and Arc network fee.';
+  }
+  if (isRevertedTransaction(err)) {
+    return 'Transaction reverted on Arc Testnet. No tokens were sent, but a network fee may have been charged. Open ArcScan to verify it.';
+  }
+  if (/rpc request failed|http request failed|fetch failed|timed out|timeout|429|rate limit/.test(normalized)) {
+    return 'Arc Testnet RPC is temporarily busy. No transaction was submitted. Please wait a few seconds and try again.';
+  }
+
   const message = err?.shortMessage ?? err?.message ?? 'Transaction failed. Please try again.';
   if (typeof message !== 'string') return 'Transaction failed. Please try again.';
   return message.split('\n')[0]?.trim() || 'Transaction failed. Please try again.';
@@ -98,13 +144,58 @@ export function useSend() {
         throw new Error(`Insufficient balance. You have ${formatTokenAmount(balance, token.decimals, token.displayDecimals)} ${tokenSymbol}.`);
       }
 
-      await publicClient.simulateContract({
+      const transferRequest = {
         address: token.contractAddress,
         abi: ERC20_ABI,
         functionName: 'transfer',
         args: [toAddress as `0x${string}`, amount],
         account: account.address,
-      });
+      } as const;
+
+      await publicClient.simulateContract(transferRequest);
+
+      const estimatedGas = await publicClient.estimateContractGas(transferRequest);
+      const gasLimit = addArcGasLimitBuffer(estimatedGas);
+      let maxFeePerGas = ARC_MIN_MAX_FEE_PER_GAS;
+      let maxPriorityFeePerGas = ARC_DEFAULT_PRIORITY_FEE_PER_GAS;
+
+      try {
+        const fees = await publicClient.estimateFeesPerGas();
+        if (fees.maxFeePerGas && fees.maxFeePerGas > maxFeePerGas) {
+          maxFeePerGas = fees.maxFeePerGas;
+        }
+        if (fees.maxPriorityFeePerGas && fees.maxPriorityFeePerGas > maxPriorityFeePerGas) {
+          maxPriorityFeePerGas = fees.maxPriorityFeePerGas;
+        }
+      } catch {
+        const gasPrice = await publicClient.getGasPrice();
+        if (gasPrice > maxFeePerGas) maxFeePerGas = gasPrice;
+      }
+
+      if (maxPriorityFeePerGas > maxFeePerGas) {
+        maxPriorityFeePerGas = maxFeePerGas;
+      }
+
+      const nativeBalanceWei = await publicClient.getBalance({ address: account.address });
+      if (!hasEnoughNativeUsdc({
+        nativeBalanceWei,
+        transferAmountRaw: amount,
+        tokenSymbol,
+        gasLimit,
+        maxFeePerGas,
+      })) {
+        const feeUsd = formatUnits(arcGasCostWei(gasLimit, maxFeePerGas), 18);
+        if (tokenSymbol === 'USDC') {
+          const spendableRaw = maxSpendableUsdcRaw(balance);
+          throw new Error(
+            `Not enough USDC after reserving the Arc network fee (~${Number(feeUsd).toFixed(4)} USDC). ` +
+            `Try ${formatTokenAmount(spendableRaw, token.decimals, token.displayDecimals)} USDC or less.`,
+          );
+        }
+        throw new Error(
+          `Not enough native USDC for the Arc network fee (~${Number(feeUsd).toFixed(4)} USDC). Use the faucet, then try again.`,
+        );
+      }
 
       setStatus('broadcasting');
       await updatePaymentIntent(intentId, { status: 'submitting' });
@@ -112,11 +203,13 @@ export function useSend() {
       // One deterministic submission prevents accidental duplicate payments.
       hash = await walletClient.writeContract({
         account,
-        chain: null,
         address: token.contractAddress,
         abi: ERC20_ABI,
         functionName: 'transfer',
         args: [toAddress as `0x${string}`, amount],
+        gas: gasLimit,
+        maxFeePerGas,
+        maxPriorityFeePerGas,
       });
 
       setTxHash(hash);
@@ -176,8 +269,41 @@ export function useSend() {
 
       return { txHash: hash, status: 'success' };
     } catch (err: any) {
+      const submittedButUnconfirmed = Boolean(hash) && !isRevertedTransaction(err);
+      const message = compactErrorMessage(err, submittedButUnconfirmed);
+
+      if (submittedButUnconfirmed && hash) {
+        await addPendingTx({
+          txHash: hash,
+          type: 'send',
+          label: `Send ${normalizedAmount} ${tokenSymbol}`,
+          explorerUrl: `${process.env.EXPO_PUBLIC_ARC_EXPLORER ?? ARC_TESTNET_DEFAULTS.EXPLORER_URL}/tx/${hash}`,
+          metadata: { to: toAddress, amount: normalizedAmount, token: tokenSymbol, paymentIntentId: intentId },
+        }).catch(() => undefined);
+        if (intentId) {
+          await updatePaymentIntent(intentId, { status: 'pending', txHash: hash }).catch(() => undefined);
+          await recordActivity({
+            id: `intent_${intentId}`,
+            type: 'send',
+            amount: normalizedAmount,
+            token: tokenSymbol,
+            direction: 'outgoing',
+            status: 'pending',
+            timestamp: Date.now(),
+            txHash: hash,
+            sourceFeature: 'send',
+            counterparty: toAddress,
+            label: `Send ${normalizedAmount} ${tokenSymbol}`,
+            paymentIntentId: intentId,
+            metadata: { confirmationError: message, senderAddress },
+          }).catch(() => undefined);
+        }
+        setError(message);
+        setStatus('pending');
+        return { txHash: hash, status: 'pending', error: message };
+      }
+
       if (hash) await markPendingTx(hash, 'failed');
-      const message = compactErrorMessage(err);
 
       if (intentId) {
         await updatePaymentIntent(intentId, { status: 'failed', txHash: hash ?? undefined, failureReason: message });

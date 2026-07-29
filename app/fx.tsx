@@ -1,4 +1,4 @@
-﻿import React, { useMemo, useState } from 'react';
+﻿import React, { useMemo, useRef, useState } from 'react';
 import { formatUnits } from 'viem';
 import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -10,7 +10,6 @@ import { safeBack } from '@/utils/navigation';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
-import { Skeleton } from '@/components/ui/Skeleton';
 import { Colors, FontFamily, FontSize, Radius, Spacing } from '@/constants/theme';
 import { FX_TOKENS, type FxTokenSymbol } from '@/constants/chains';
 import {
@@ -29,6 +28,7 @@ import { useBalance } from '@/hooks/useBalance';
 import { useWalletStore } from '@/store/walletStore';
 import { isSupportedArcTokenSymbol } from '@/constants/tokens';
 import { decimalInputToBigInt, getDecimalInputError, sanitizeDecimalInput } from '@/utils/format';
+import { classifyFxError } from '@/utils/fxErrors';
 
 function isFxSymbol(value: unknown): value is FxTokenSymbol {
   return typeof value === 'string' && value in FX_TOKENS;
@@ -108,7 +108,9 @@ export default function FxScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [executing, setExecuting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [routeUnavailable, setRouteUnavailable] = useState(false);
   const [reviewingSwap, setReviewingSwap] = useState(false);
+  const quoteRequestIdRef = useRef(0);
 
   const tokenSymbols = useMemo(() => getArcSupportedFxTokenSymbols(), []);
   const amountMode: QuoteRequestMode = 'EXACT_INPUT';
@@ -130,6 +132,7 @@ export default function FxScreen() {
     () => tokenSymbols.filter((symbol) => symbol !== fromSymbol),
     [fromSymbol, tokenSymbols],
   );
+  const alternativeToSymbol = receiveTokenSymbols.find((symbol) => symbol !== toSymbol) ?? null;
   const balanceError = useMemo(() => {
     if (amountInputError) return amountInputError;
     if (!amountRaw || amountRaw <= 0n) return null;
@@ -157,9 +160,12 @@ export default function FxScreen() {
   }
 
   function resetQuoteState() {
+    quoteRequestIdRef.current += 1;
+    setLoadingQuote(false);
     setQuote(null);
     setResult(null);
     setReviewingSwap(false);
+    setRouteUnavailable(false);
     setError(null);
   }
 
@@ -196,7 +202,9 @@ export default function FxScreen() {
       return;
     }
 
+    const requestId = ++quoteRequestIdRef.current;
     setLoadingQuote(true);
+    setRouteUnavailable(false);
     setError(null);
     setResult(null);
 
@@ -209,13 +217,16 @@ export default function FxScreen() {
         localCurrency,
         slippageBps,
       });
+      if (requestId !== quoteRequestIdRef.current) return;
       setQuote(nextQuote);
       setReviewingSwap(false);
     } catch (err: any) {
+      if (requestId !== quoteRequestIdRef.current) return;
+      setRouteUnavailable(classifyFxError(err) === 'route_unavailable');
       setError(err?.message ?? 'Unable to fetch a quote right now.');
       setQuote(null);
     } finally {
-      setLoadingQuote(false);
+      if (requestId === quoteRequestIdRef.current) setLoadingQuote(false);
     }
   }
 
@@ -264,9 +275,13 @@ export default function FxScreen() {
 
   function switchSides() {
     Haptics.selectionAsync();
+    quoteRequestIdRef.current += 1;
+    setLoadingQuote(false);
     setQuote(null);
     setResult(null);
     setReviewingSwap(false);
+    setRouteUnavailable(false);
+    setError(null);
     setFromSymbol(toSymbol);
     setToSymbol(fromSymbol);
   }
@@ -370,7 +385,6 @@ export default function FxScreen() {
           />
         ) : null}
 
-        {loadingQuote && !quote && <Skeleton style={styles.quoteSkeleton} />}
 
         {quote && (
           <Card style={styles.quoteCard}>
@@ -410,10 +424,43 @@ export default function FxScreen() {
         )}
 
         {error && (
-          <Card style={styles.errorCard}>
-            <Ionicons name="alert-circle-outline" size={18} color={Colors.error} />
-            <Text style={styles.errorText}>{error}</Text>
-          </Card>
+          routeUnavailable ? (
+            <Card style={styles.routeUnavailableCard}>
+              <View style={styles.routeUnavailableHeader}>
+                <View style={styles.routeUnavailableIcon}>
+                  <Ionicons name="git-compare-outline" size={18} color={Colors.warning} />
+                </View>
+                <View style={styles.errorContent}>
+                  <Text style={styles.routeUnavailableTitle}>Route unavailable right now</Text>
+                  <Text style={styles.routeUnavailableText}>
+                    Circle cannot quote {fromSymbol} to {toSymbol} at the moment. No transaction was submitted.
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.routeActions}>
+                {alternativeToSymbol ? (
+                  <TouchableOpacity
+                    style={styles.alternativeRouteButton}
+                    onPress={() => selectToSymbol(alternativeToSymbol)}
+                    activeOpacity={0.82}
+                  >
+                    <Text style={styles.alternativeRouteText}>Use {alternativeToSymbol}</Text>
+                  </TouchableOpacity>
+                ) : null}
+                <TouchableOpacity style={styles.reverseRouteButton} onPress={switchSides} activeOpacity={0.82}>
+                  <Ionicons name="swap-vertical" size={15} color={Colors.primary} />
+                  <Text style={styles.reverseRouteText}>Reverse pair</Text>
+                </TouchableOpacity>
+              </View>
+            </Card>
+          ) : (
+            <Card style={styles.errorCard}>
+              <Ionicons name="alert-circle-outline" size={18} color={Colors.error} />
+              <View style={styles.errorContent}>
+                <Text style={styles.errorText}>{error}</Text>
+              </View>
+            </Card>
+          )
         )}
       </ScrollView>
     </SafeAreaView>
@@ -422,7 +469,14 @@ export default function FxScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.bg },
-  content: { padding: Spacing.md, gap: 12, paddingBottom: Spacing.xxl },
+  content: {
+    width: '100%',
+    maxWidth: 560,
+    alignSelf: 'center',
+    padding: Spacing.md,
+    gap: 12,
+    paddingBottom: Spacing.xxl,
+  },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 2 },
   headerCenter: { alignItems: 'center', gap: 2 },
   iconBtn: {
@@ -496,7 +550,6 @@ const styles = StyleSheet.create({
     paddingTop: 2,
   },
   routeHintText: { color: Colors.text3, fontSize: FontSize.xs, flex: 1 },
-  quoteSkeleton: { height: 178, borderRadius: Radius.xl },
   quoteCard: { gap: 14, backgroundColor: 'rgba(18,18,28,0.92)', borderColor: 'rgba(0,212,255,0.15)' },
   quoteHeadline: { color: Colors.text2, fontSize: FontSize.sm, fontWeight: '700', marginTop: 4 },
   quoteRows: { gap: 10, paddingTop: 2 },
@@ -508,7 +561,45 @@ const styles = StyleSheet.create({
   successTitle: { color: Colors.success, fontSize: FontSize.md, fontWeight: '700' },
   successSub: { color: Colors.text1, fontSize: FontSize.sm, marginTop: 4 },
   successHash: { color: Colors.text3, fontSize: 11, marginTop: 6 },
-  errorCard: { flexDirection: 'row', gap: 10, alignItems: 'center', backgroundColor: Colors.errorBg, borderColor: 'rgba(255,77,106,0.28)' },
-  errorText: { color: Colors.error, fontSize: FontSize.sm, flex: 1 },
+  errorCard: { flexDirection: 'row', gap: 10, alignItems: 'flex-start', backgroundColor: Colors.errorBg, borderColor: 'rgba(255,77,106,0.28)' },
+  errorContent: { flex: 1, gap: 5 },
+  errorText: { color: Colors.error, fontSize: FontSize.sm, lineHeight: 20 },
+  routeUnavailableCard: {
+    gap: 12,
+    backgroundColor: 'rgba(255,183,77,0.07)',
+    borderColor: 'rgba(255,183,77,0.22)',
+  },
+  routeUnavailableHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  routeUnavailableIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,183,77,0.12)',
+  },
+  routeUnavailableTitle: { color: Colors.text1, fontSize: FontSize.sm, fontWeight: '800' },
+  routeUnavailableText: { color: Colors.text3, fontSize: FontSize.xs, lineHeight: 18 },
+  routeActions: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  alternativeRouteButton: {
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.primary,
+  },
+  alternativeRouteText: { color: Colors.bg, fontSize: FontSize.xs, fontWeight: '800' },
+  reverseRouteButton: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: Radius.md,
+    backgroundColor: 'rgba(0,212,255,0.10)',
+    borderWidth: 1,
+    borderColor: 'rgba(0,212,255,0.24)',
+  },
+  reverseRouteText: { color: Colors.primary, fontSize: FontSize.xs, fontWeight: '800' },
 });
 

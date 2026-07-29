@@ -58,10 +58,10 @@ export const FontSize = {
   xs: 11,
   sm: 13,
   md: 15,
-  lg: 17,
-  xl: 20,
-  xxl: 28,
-  hero: 42,
+  lg: 18,
+  xl: 22,
+  xxl: 30,
+  hero: 44,
 } as const;
 
 export const FontFamily = {
@@ -71,6 +71,61 @@ export const FontFamily = {
   bodyMedium: 'Inter-Medium',
   bodySemiBold: 'Inter-SemiBold',
   mono: 'SpaceMono-Regular',
+} as const;
+
+// Shared roles keep typography consistent across every route. Reserve mono
+// for wallet addresses, transaction hashes, and exact onchain values.
+export const Typography = {
+  screenTitle: {
+    fontFamily: FontFamily.displaySemiBold,
+    fontSize: 28,
+    lineHeight: 34,
+    letterSpacing: -0.55,
+  },
+  sectionTitle: {
+    fontFamily: FontFamily.displaySemiBold,
+    fontSize: 18,
+    lineHeight: 23,
+    letterSpacing: -0.2,
+  },
+  cardTitle: {
+    fontFamily: FontFamily.bodySemiBold,
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  body: {
+    fontFamily: FontFamily.body,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  bodySmall: {
+    fontFamily: FontFamily.body,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  label: {
+    fontFamily: FontFamily.bodyMedium,
+    fontSize: 12,
+    lineHeight: 16,
+    letterSpacing: 0.1,
+  },
+  button: {
+    fontFamily: FontFamily.bodySemiBold,
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  mono: {
+    fontFamily: FontFamily.mono,
+    fontSize: 12,
+    lineHeight: 18,
+  },
+} as const;
+
+export const Layout = {
+  screenPadding: 20,
+  sectionGap: 28,
+  cardPadding: 18,
+  controlHeight: 54,
 } as const;
 
 export const Shadow = {

@@ -11,7 +11,7 @@ import {
   type TextInputProps,
 } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-import { Colors, FontFamily, FontSize, Radius, Spacing } from '@/constants/theme';
+import { Colors, FontFamily, FontSize, Layout, Radius, Spacing, Typography } from '@/constants/theme';
 
 interface InputProps extends TextInputProps {
   label?: string;
@@ -110,25 +110,23 @@ export function Input({
 const styles = StyleSheet.create({
   container: { gap: 6 },
   label: {
-    fontSize: FontSize.sm,
+    ...Typography.label,
     color: Colors.text2,
-    fontFamily: FontFamily.bodyMedium,
-    letterSpacing: 0.3,
-    textTransform: 'uppercase',
   },
   inputWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: Colors.elevated,
     borderRadius: Radius.md,
-    borderWidth: 1.5,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: Colors.border,
     paddingHorizontal: Spacing.md,
-    minHeight: 52,
+    minHeight: Layout.controlHeight,
   },
   input: {
     flex: 1,
-    fontSize: FontSize.md,
+    fontSize: 15,
+    lineHeight: 20,
     color: Colors.text1,
     fontFamily: FontFamily.body,
     paddingVertical: Spacing.sm + 4,

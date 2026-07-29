@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { STORAGE_KEYS } from '@/constants/STORAGE_KEYS';
 import { ARC_TESTNET_DEFAULTS } from '@/constants/chains';
+import { findArcTestnetTokenBySymbol, resolveArcTestnetTokenMetadata } from '@/constants/tokens';
 import { canSetPaymentIntentStatus, normalizePaymentAmount, normalizePaymentIntentStatus, type PaymentIntentStatus } from '@/utils/tpayLogic';
 
 export type PaymentIntentType = 'transfer' | 'split' | 'merchant' | 'request' | 'batch';
@@ -12,6 +13,9 @@ export interface PaymentIntent {
   type: PaymentIntentType;
   amount: string;
   tokenSymbol: string;
+  tokenAddress?: `0x${string}`;
+  tokenDecimals?: number;
+  amountBaseUnits?: string;
   receiverWallet: `0x${string}`;
   senderWallet?: `0x${string}`;
   note?: string;
@@ -23,6 +27,7 @@ export interface PaymentIntent {
   txHash?: string;
   status: PaymentIntentStatus;
   createdAt: number;
+  createdBlockNumber?: string;
   updatedAt: number;
   paidAt?: number;
   failureReason?: string;
@@ -53,10 +58,32 @@ function makeId(type: PaymentIntentType) {
 }
 
 function normalizeIntent(intent: PaymentIntent): PaymentIntent {
+  const token = resolveArcTestnetTokenMetadata({
+    symbol: intent.tokenSymbol || 'USDC',
+    address: intent.tokenAddress,
+    decimals: intent.tokenDecimals,
+    chainId: intent.chainId,
+  }) ?? findArcTestnetTokenBySymbol(intent.tokenSymbol || 'USDC');
+  const amount = normalizePaymentAmount(intent.amount);
+  let amountBaseUnits = intent.amountBaseUnits;
+  if (!amountBaseUnits && token) {
+    try {
+      const [whole, fraction = ''] = amount.split('.');
+      if (fraction.length <= token.decimals) {
+        amountBaseUnits = (BigInt(whole || '0') * (10n ** BigInt(token.decimals)) + BigInt(fraction.padEnd(token.decimals, '0') || '0')).toString();
+      }
+    } catch {
+      amountBaseUnits = undefined;
+    }
+  }
+
   return {
     ...intent,
-    amount: normalizePaymentAmount(intent.amount),
-    tokenSymbol: intent.tokenSymbol || 'USDC',
+    amount,
+    tokenSymbol: token?.symbol ?? (intent.tokenSymbol || 'USDC'),
+    tokenAddress: token?.contractAddress ?? intent.tokenAddress,
+    tokenDecimals: token?.decimals ?? intent.tokenDecimals,
+    amountBaseUnits,
     chainId: ARC_TESTNET_DEFAULTS.CHAIN_ID,
     status: normalizePaymentIntentStatus(intent.status),
     updatedAt: intent.updatedAt ?? intent.createdAt,

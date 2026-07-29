@@ -8,7 +8,6 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -17,7 +16,7 @@ import Toast from 'react-native-toast-message';
 import { useWalletStore } from '@/store/walletStore';
 import { useArcWallet } from '@/hooks/useArcWallet';
 import { loadSeedPhrase } from '@/lib/wallet';
-import { Colors, FontFamily, Spacing } from '@/constants/theme';
+import { Colors, FontFamily, Layout, Spacing, Typography } from '@/constants/theme';
 import { getArcCapabilityStatus } from '@/services/capabilityService';
 import { checkArcRpcHealth, type ArcRpcHealth } from '@/services/arcHealthService';
 import { buildDebugInfo } from '@/services/debugService';
@@ -27,6 +26,7 @@ import { getCertificatePinningStatus } from '@/services/secureNetworkService';
 import { ensureCriticalAuth } from '@/services/securityService';
 import { copyWalletAddress } from '@/utils/copyWalletAddress';
 import { UtilityBackButton } from '@/components/ui/UtilityBackButton';
+import { copyToClipboard } from '@/utils/copyToClipboard';
 
 // --- SettingsRow --------------------------------------------------------------
 
@@ -220,7 +220,7 @@ export default function SettingsScreen() {
     : 'Not connected';
 
   async function handleCopyAddress() {
-    await copyWalletAddress(address, { subtitle: address ?? undefined });
+    await copyWalletAddress(address);
   }
 
   async function handleCheckRpcHealth() {
@@ -239,9 +239,7 @@ export default function SettingsScreen() {
   }
 
   async function handleCopyDebugInfo() {
-    await Clipboard.setStringAsync(buildDebugInfo(address));
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    Toast.show({ type: 'success', text1: 'Debug info copied', text2: 'Safe to share. No seed phrase/private key included.' });
+    await copyToClipboard(buildDebugInfo(address), { successMessage: 'Safe debug info copied' });
   }
 
   async function cycleFiatCurrency() {
@@ -487,10 +485,10 @@ export default function SettingsScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0A0A0F' },
-  scroll:    { paddingHorizontal: 16, paddingTop: 8 },
+  scroll:    { width: '100%', maxWidth: 480, alignSelf: 'center', paddingHorizontal: Layout.screenPadding, paddingTop: 8 },
 
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 12, marginBottom: 12 },
-  headerTitle: { flex: 1, fontFamily: FontFamily.displaySemiBold, fontSize: 22, color: '#F0F0FF' },
+  headerTitle: { flex: 1, color: '#F0F0FF', ...Typography.sectionTitle },
   versionBadge: { backgroundColor: 'rgba(0,212,255,0.1)', borderWidth: 1, borderColor: 'rgba(0,212,255,0.2)', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3 },
   versionText: { fontFamily: FontFamily.mono, fontSize: 11, color: '#00D4FF' },
 
@@ -498,15 +496,15 @@ const styles = StyleSheet.create({
   avatar: { width: 48, height: 48, borderRadius: 14, backgroundColor: 'rgba(0,212,255,0.12)', borderWidth: 1, borderColor: 'rgba(0,212,255,0.2)', alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   avatarChar:      { fontSize: 22, color: '#00D4FF' },
   identityMeta:    { flex: 1, gap: 3 },
-  identityLabel:   { fontWeight: '700', fontSize: 14, color: '#F0F0FF' },
+  identityLabel:   { color: '#F0F0FF', ...Typography.cardTitle },
   identityAddress: { fontFamily: FontFamily.mono, fontSize: 11, color: '#9090B0' },
   copyBtn: { width: 40, height: 40, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.04)', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#2A2A3A' },
 
-  sectionTitle: { fontWeight: '700', fontSize: 12, color: '#5050A0', letterSpacing: 1.2, textTransform: 'uppercase', marginBottom: 8, paddingHorizontal: 4 },
+  sectionTitle: { color: '#7779B9', ...Typography.label, marginBottom: 8, paddingHorizontal: 4 },
 
   card: { backgroundColor: '#12121A', borderRadius: 18, borderWidth: 1, borderColor: '#2A2A3A', overflow: 'hidden', marginBottom: 24 },
   keyWarningCard: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 14, borderRadius: 16, backgroundColor: 'rgba(255,181,71,0.1)', borderWidth: 1, borderColor: 'rgba(255,181,71,0.28)', marginBottom: 14 },
-  keyWarningTitle: { fontWeight: '700', color: '#FFB547', fontSize: 13 },
+  keyWarningTitle: { color: '#FFB547', ...Typography.cardTitle, fontSize: 13 },
   keyWarningText: { color: '#FFD080', fontSize: 12, lineHeight: 17, marginTop: 2 },
   keyWarningAction: { fontWeight: '700', color: '#00D4FF', fontSize: 12 },
 
@@ -514,17 +512,17 @@ const styles = StyleSheet.create({
   rowBorder: { borderBottomWidth: 1, borderBottomColor: '#1E1E2A' },
   rowIcon: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   rowMeta: { flex: 1, gap: 2 },
-  rowLabel: { fontWeight: '700', fontSize: 14, color: '#F0F0FF' },
+  rowLabel: { color: '#F0F0FF', ...Typography.cardTitle, fontSize: 14 },
   rowLabelDestructive: { color: '#FF4D6A' },
-  rowSublabel: { fontSize: 12, color: '#9090B0' },
-  rowValue: { fontWeight: '500', fontSize: 13, color: '#9090B0', marginRight: 4 },
+  rowSublabel: { color: '#9090B0', ...Typography.bodySmall },
+  rowValue: { color: '#9090B0', fontFamily: FontFamily.bodyMedium, fontSize: 13, marginRight: 4 },
 
   disclaimer: { fontSize: 12, color: '#3A3A50', textAlign: 'center', lineHeight: 18, paddingHorizontal: 8, marginBottom: 8 },
 
   // -- Seed Phrase Modal ------------------------------------------------------
   modalSafe:      { flex: 1, backgroundColor: '#0A0A0F' },
   modalHeader:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: Spacing.md, paddingVertical: Spacing.sm, borderBottomWidth: 1, borderBottomColor: Colors.border },
-  modalTitle:     { fontWeight: '700', fontSize: 18, color: Colors.text1 },
+  modalTitle:     { color: Colors.text1, ...Typography.sectionTitle },
   modalCloseBtn:  { padding: 8 },
   modalScroll:    { padding: Spacing.md, gap: Spacing.md, paddingBottom: 48 },
 

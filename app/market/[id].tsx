@@ -5,7 +5,6 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { safeBack } from '@/utils/navigation';
 import { Ionicons } from '@expo/vector-icons';
 import QRCode from 'react-native-qrcode-svg';
-import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import Toast from 'react-native-toast-message';
 import { Button } from '@/components/ui/Button';
@@ -20,6 +19,7 @@ import { sanitizeAmount, shortenHash, timeAgo } from '@/utils/format';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { ensureCriticalAuth } from '@/services/securityService';
 import { safeOpenTx } from '@/utils/safeOpenUrl';
+import { copyToClipboard } from '@/utils/copyToClipboard';
 
 const QR_SIZE = Math.min(Dimensions.get('window').width - 112, 220);
 type BusyState = 'idle' | 'yes' | 'no' | 'claim' | 'resolveYes' | 'resolveNo' | 'cancel';
@@ -75,9 +75,7 @@ export default function MarketDetailScreen() {
   }, [refresh]);
 
   async function copyLink() {
-    await Clipboard.setStringAsync(marketLink);
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    Toast.show({ type: 'success', text1: 'Pick link copied', text2: `Pick #${marketId}` });
+    await copyToClipboard(marketLink, { successMessage: 'Pick link copied' });
   }
   async function shareLink() { await Share.share({ title: 'T Pay Pick', message: `${market?.question ?? 'T Pay Pick'}\n${marketLink}` }); }
 

@@ -7,7 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import QRCode from 'react-native-qrcode-svg';
 import Animated, { useSharedValue, useAnimatedStyle, withDelay, withSpring, withTiming } from 'react-native-reanimated';
 import { useWalletStore } from '@/store/walletStore';
-import { Colors, FontFamily, FontSize, Spacing, Radius } from '@/constants/theme';
+import { Colors, FontFamily, FontSize, Layout, Radius, Spacing, Typography } from '@/constants/theme';
 import { copyWalletAddress } from '@/utils/copyWalletAddress';
 import { safeBack } from '@/utils/navigation';
 import { SUPPORTED_ARC_TESTNET_TOKENS, isSupportedArcTokenSymbol, type SupportedArcTokenSymbol } from '@/constants/tokens';
@@ -39,7 +39,7 @@ export default function ReceiveScreen() {
   }));
 
   const copyAddress = async () => {
-    await copyWalletAddress(address, { subtitle: `Ready to receive ${selectedAsset} on Arc Testnet.` });
+    await copyWalletAddress(address, { title: `${selectedAsset} receive address copied` });
   };
 
   const shareAddress = async () => {
@@ -140,37 +140,37 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: Spacing.md,
+    paddingHorizontal: Layout.screenPadding,
     paddingVertical: Spacing.sm,
-    borderBottomWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: Colors.border,
   },
   closeBtn: { padding: 8, width: 40 },
-  headerTitle: { fontFamily: FontFamily.displaySemiBold, fontSize: FontSize.lg, color: Colors.text1, letterSpacing: -0.2 },
-  container: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.lg, gap: Spacing.lg },
+  headerTitle: { ...Typography.sectionTitle, color: Colors.text1 },
+  container: { flex: 1, width: '100%', maxWidth: 480, alignSelf: 'center', alignItems: 'center', justifyContent: 'center', padding: Layout.screenPadding, gap: 20 },
   networkBadge: {
     flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: Colors.surface,
-    paddingHorizontal: 14, paddingVertical: 7, borderRadius: Radius.full, borderWidth: 1, borderColor: Colors.border,
+    paddingHorizontal: 14, paddingVertical: 7, borderRadius: Radius.full, borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.border,
   },
   networkDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: Colors.success },
   assetSelector: { flexDirection: 'row', gap: 8, flexWrap: 'wrap', justifyContent: 'center', marginTop: -8 },
-  assetChip: { borderRadius: Radius.full, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.elevated, paddingHorizontal: 13, paddingVertical: 8 },
-  assetChipText: { color: Colors.text2, fontSize: FontSize.xs, fontWeight: '800' },
-  networkText: { fontSize: FontSize.xs, color: Colors.text2, fontWeight: '500', letterSpacing: 0.5 },
+  assetChip: { borderRadius: Radius.full, borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.border, backgroundColor: Colors.elevated, paddingHorizontal: 13, paddingVertical: 8 },
+  assetChipText: { color: Colors.text2, fontFamily: FontFamily.bodySemiBold, fontSize: FontSize.xs },
+  networkText: { ...Typography.bodySmall, color: Colors.text2 },
   qrCard: {
-    backgroundColor: Colors.surface, borderRadius: Radius.xl, padding: 20, borderWidth: 1, borderColor: Colors.border,
+    backgroundColor: Colors.surface, borderRadius: Radius.xl, padding: 20, borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.border,
     position: 'relative', alignItems: 'center', justifyContent: 'center', shadowColor: Colors.primary,
     shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.1, shadowRadius: 24, elevation: 8,
   },
   qrPlaceholder: { backgroundColor: Colors.elevated, borderRadius: Radius.md },
   qrLogoWrap: { position: 'absolute', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', pointerEvents: 'none' },
   qrLogo: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  qrLogoText: { fontSize: 15, fontWeight: '800', color: '#061018', letterSpacing: -0.4 },
+  qrLogoText: { fontFamily: FontFamily.displaySemiBold, fontSize: 15, color: '#061018', letterSpacing: -0.3 },
   addressContainer: { width: '100%', gap: 8, alignItems: 'center' },
-  addressLabel: { fontSize: FontSize.xs, color: Colors.text3, textTransform: 'uppercase', letterSpacing: 0.8 },
+  addressLabel: { ...Typography.label, color: Colors.text3 },
   addressPill: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: Colors.elevated,
-    borderRadius: Radius.md, borderWidth: 1, borderColor: Colors.border, paddingVertical: 12, paddingLeft: 16,
+    borderRadius: Radius.md, borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.border, paddingVertical: 12, paddingLeft: 16,
     paddingRight: 12, width: '100%', gap: 8,
   },
   addressText: { fontSize: FontSize.sm, color: Colors.text1, fontFamily: FontFamily.mono, flex: 1 },
@@ -178,13 +178,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: Colors.primaryGlow,
     paddingHorizontal: 8, paddingVertical: 4, borderRadius: Radius.full, borderWidth: 1, borderColor: 'rgba(0,212,255,0.25)',
   },
-  copyChipText: { fontSize: 11, color: Colors.primary, fontWeight: '600' },
+  copyChipText: { fontFamily: FontFamily.bodySemiBold, fontSize: 11, color: Colors.primary },
   infoRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingHorizontal: Spacing.sm },
-  infoText: { fontSize: FontSize.xs, color: Colors.text3, flex: 1, lineHeight: 18 },
+  infoText: { ...Typography.bodySmall, color: Colors.text3, flex: 1 },
   actions: { flexDirection: 'row', gap: Spacing.xl },
   actionBtn: { alignItems: 'center', gap: 8 },
-  actionIcon: { width: 52, height: 52, borderRadius: Radius.lg, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.border },
-  actionLabel: { fontSize: FontSize.xs, color: Colors.text2, fontWeight: '500' },
+  actionIcon: { width: 52, height: 52, borderRadius: Radius.lg, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.border },
+  actionLabel: { ...Typography.label, color: Colors.text2 },
 });
 
 

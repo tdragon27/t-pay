@@ -76,7 +76,7 @@ function activityContext(item: UnifiedActivityItem) {
   if (item.direction === 'incoming' && address) return `From ${address}`;
   if (item.note) return item.note;
   if (item.sourceFeature === 'split') return 'Split payment';
-  if (item.sourceFeature === 'merchant') return 'Business payment';
+  if (item.sourceFeature === 'merchant') return 'Merchant payment';
   return item.label;
 }
 

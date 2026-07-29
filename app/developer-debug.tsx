@@ -3,11 +3,10 @@ import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import * as Clipboard from 'expo-clipboard';
 import Toast from 'react-native-toast-message';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { Colors, FontFamily, FontSize, Radius, Spacing } from '@/constants/theme';
+import { Colors, FontFamily, FontSize, Layout, Radius, Spacing, Typography } from '@/constants/theme';
 import { ARC_CONTRACTS, ARC_OFFICIAL_CONTRACTS, arcTestnet } from '@/constants/chains';
 import { useWalletStore } from '@/store/walletStore';
 import { checkArcRpcHealth, type ArcRpcHealth } from '@/services/arcHealthService';
@@ -21,6 +20,7 @@ import { loadMerchantInvoices } from '@/services/merchantService';
 import { isArcAppKitConfigured, isArcAppKitSwapAvailable } from '@/lib/arcAppKit';
 import { shortenAddress } from '@/utils/format';
 import { safeBack } from '@/utils/navigation';
+import { copyToClipboard } from '@/utils/copyToClipboard';
 
 function configured(value?: string | null) {
   return Boolean(value && value.trim() && value !== '0x...' && !value.toLowerCase().includes('your_'));
@@ -112,8 +112,7 @@ export default function DeveloperDebugScreen() {
       'Cached balance: ' + (balanceCache ? balanceCache.totalUsdc + ' USDC' : 'none'),
       'Counts: ' + JSON.stringify(counts),
     ].join('\n');
-    await Clipboard.setStringAsync(report);
-    Toast.show({ type: 'success', text1: 'Debug report copied' });
+    await copyToClipboard(report, { successMessage: 'Debug report copied' });
   }
 
   return (
@@ -174,11 +173,11 @@ export default function DeveloperDebugScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.bg },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: Spacing.md, paddingTop: 8, paddingBottom: 12 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: Layout.screenPadding, paddingTop: 8, paddingBottom: 12 },
   iconBtn: { width: 42, height: 42, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.elevated, borderWidth: 1, borderColor: Colors.border },
-  title: { color: Colors.text1, fontFamily: FontFamily.displayBold, fontSize: 28, letterSpacing: -0.35 },
-  subtitle: { color: Colors.text2, fontFamily: FontFamily.body, fontSize: FontSize.sm, marginTop: 2 },
-  content: { padding: Spacing.md, gap: Spacing.md },
+  title: { color: Colors.text1, ...Typography.screenTitle },
+  subtitle: { color: Colors.text2, ...Typography.bodySmall, marginTop: 2 },
+  content: { width: '100%', maxWidth: 480, alignSelf: 'center', padding: Layout.screenPadding, gap: Spacing.md },
   banner: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: Colors.warningBg, borderColor: '#FFB54744' },
   bannerText: { color: Colors.warning, fontFamily: FontFamily.bodySemiBold, fontSize: FontSize.md },
   buttonRow: { flexDirection: 'row', gap: 10 },

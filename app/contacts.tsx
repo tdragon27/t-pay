@@ -4,7 +4,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { safeBack } from '@/utils/navigation';
 import { Ionicons } from '@expo/vector-icons';
-import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import Toast from 'react-native-toast-message';
 import { Button } from '@/components/ui/Button';
@@ -12,6 +11,7 @@ import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { Colors, FontSize, Radius, Spacing } from '@/constants/theme';
 import { deleteContact, exportContactsJson, filterContacts, loadContacts, TPayContact, upsertContact } from '@/services/contactService';
+import { copyToClipboard } from '@/utils/copyToClipboard';
 import { shortenAddress } from '@/utils/format';
 
 export default function ContactsScreen() {
@@ -68,7 +68,8 @@ export default function ContactsScreen() {
 
   async function exportJson() {
     const json = await exportContactsJson();
-    await Clipboard.setStringAsync(json);
+    const copied = await copyToClipboard(json, { successMessage: 'Contacts copied' });
+    if (!copied) return;
     await Share.share({ title: 'T Pay contacts export', message: json });
   }
 

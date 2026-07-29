@@ -6,14 +6,13 @@ import { safeBack } from '@/utils/navigation';
 import { Ionicons } from '@expo/vector-icons';
 
 import { LinearGradient } from 'expo-linear-gradient';
-import * as Clipboard from 'expo-clipboard';
-import Toast from 'react-native-toast-message';
 import { Button } from '@/components/ui/Button';
+import { copyToClipboard } from '@/utils/copyToClipboard';
 
 import { LiquidGlassSurface } from '@/components/ui/LiquidGlassSurface';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
-import { Colors, FontFamily, FontSize, Radius, Spacing } from '@/constants/theme';
+import { Colors, FontFamily, FontSize, Layout, Radius, Spacing, Typography } from '@/constants/theme';
 import { useWalletStore } from '@/store/walletStore';
 import { CachedTransaction, loadCachedTransactions } from '@/utils/storage';
 import { loadPendingTxs, PendingTx } from '@/services/pendingTxService';
@@ -132,10 +131,10 @@ export default function HistoryScreen() {
     const headers = ['type', 'txHash', 'counterparty', 'contactName', 'amount', 'status', 'timestamp', 'source'];
     const body = visible.map((row) => [row.type, row.hash, row.counterparty, row.contactName, row.amount, row.status, new Date(row.timestamp).toISOString(), row.source].map(csvEscape).join(','));
     const csv = [headers.join(','), ...body].join('\n');
-    await Clipboard.setStringAsync(csv);
-    await Share.share({ title: 'T Pay history export', message: csv });
-    Toast.show({ type: 'success', text1: 'History exported', text2: `${visible.length} rows copied/shared as CSV.` });
-  }
+    const copied = await copyToClipboard(csv, { successMessage: 'History copied as CSV' });
+    if (!copied) return;
+    await Share.share({ title: 'T Pay history export', message: csv });
+  }
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -143,7 +142,7 @@ export default function HistoryScreen() {
       <LinearGradient colors={['rgba(53,213,244,0.075)', 'rgba(7,9,13,0)']} style={styles.topWash} pointerEvents="none" />
       <View style={styles.header}>
         <TouchableOpacity style={styles.iconHitbox} onPress={() => safeBack(router)}><LiquidGlassSurface tone="clear" intensity={42} style={styles.iconBtn} contentStyle={styles.iconContent}><Ionicons name="arrow-back" size={22} color={Colors.text1} /></LiquidGlassSurface></TouchableOpacity>
-        <View style={{ flex: 1 }}><Text style={styles.kicker}>ACTIVITY</Text><Text style={styles.title}>History</Text><Text style={styles.subtitle}>Search and review your Arc payments.</Text></View>
+        <View style={{ flex: 1 }}><Text style={styles.kicker}>ARC TESTNET</Text><Text style={styles.title}>Activity</Text><Text style={styles.subtitle}>Search and review your Arc payments.</Text></View>
         <TouchableOpacity style={styles.iconHitbox} onPress={hydrate}><LiquidGlassSurface tone="clear" intensity={42} style={styles.iconBtn} contentStyle={styles.iconContent}><Ionicons name="refresh-outline" size={20} color={Colors.primary} /></LiquidGlassSurface></TouchableOpacity>
       </View>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -175,17 +174,17 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.bg },
 
   topWash: { position: 'absolute', top: 0, left: 0, right: 0, height: 260 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: Spacing.md, paddingTop: 8, paddingBottom: 12 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: Layout.screenPadding, paddingTop: 8, paddingBottom: 12 },
   iconHitbox: { width: 42, height: 42, borderRadius: 15 },
 
   iconBtn: { flex: 1, borderRadius: 15 },
 
   iconContent: { alignItems: 'center', justifyContent: 'center' },
 
-  kicker: { color: '#83E9FB', fontFamily: FontFamily.bodySemiBold, fontSize: 10, letterSpacing: 1.3 },
-  title: { color: Colors.text1, fontFamily: FontFamily.displayBold, fontSize: 30, letterSpacing: -0.8 },
-  subtitle: { color: Colors.text2, fontFamily: FontFamily.body, fontSize: FontSize.sm, marginTop: 2 },
-  content: { padding: Spacing.md, gap: Spacing.md },
+  kicker: { color: '#83E9FB', fontFamily: FontFamily.bodySemiBold, fontSize: 10, lineHeight: 14, letterSpacing: 1.1 },
+  title: { color: Colors.text1, ...Typography.screenTitle },
+  subtitle: { color: Colors.text2, ...Typography.bodySmall, marginTop: 2 },
+  content: { width: '100%', maxWidth: 480, alignSelf: 'center', padding: Layout.screenPadding, gap: Spacing.md },
   filters: { gap: 8, paddingRight: 6 },
   filter: { paddingHorizontal: 13, paddingVertical: 9, borderRadius: Radius.full, backgroundColor: Colors.elevated, borderWidth: 1, borderColor: Colors.border },
   filterActive: { backgroundColor: Colors.primaryGlow, borderColor: Colors.primary },

@@ -78,7 +78,17 @@ const INITIAL = {
 export const useWalletStore = create<WalletState>((set) => ({
   ...INITIAL,
 
-  setAddress: (address) => set({ address }),
+  setAddress: (address) => set((state) => {
+    const previousAddress = state.address?.toLowerCase() ?? null;
+    const nextAddress = address?.toLowerCase() ?? null;
+    if (previousAddress === nextAddress) return { address };
+    return {
+      address,
+      usdcBalance: 0n,
+      usdcBalanceFormatted: '0.00',
+      tokenBalances: createInitialTokenBalances(),
+    };
+  }),
   setBalance: (usdcBalance, usdcBalanceFormatted) =>
     set({ usdcBalance, usdcBalanceFormatted }),
   setTokenBalance: (symbol, update) =>

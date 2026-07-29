@@ -1,8 +1,8 @@
-import * as Clipboard from 'expo-clipboard';
 import { Linking } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { ARC_TESTNET_DEFAULTS } from '@/constants/chains';
 import { isSafeOpenUrl, redactUrlForLog } from '@/utils/tpayLogic';
+import { copyToClipboard } from '@/utils/copyToClipboard';
 
 function trimTrailingSlash(value: string) {
   return value.replace(/\/+$/, '');
@@ -34,20 +34,10 @@ export async function safeOpenUrl(url?: string | null, label = 'Link'): Promise<
     return true;
   } catch (error) {
     console.warn('[safeOpenUrl] Failed to open safe URL:', redactUrlForLog(nextUrl), error instanceof Error ? error.message : 'unknown error');
-    try {
-      await Clipboard.setStringAsync(nextUrl);
-      Toast.show({
-        type: 'info',
-        text1: `Could not open ${label}`,
-        text2: 'The link was copied to clipboard.',
-      });
-    } catch {
-      Toast.show({
-        type: 'error',
-        text1: `Could not open ${label}`,
-        text2: 'Please try again from the details screen.',
-      });
-    }
+    await copyToClipboard(nextUrl, {
+      successMessage: `${label} copied`,
+      errorMessage: `Could not open or copy ${label}`,
+    });
     return false;
   }
 }

@@ -132,7 +132,7 @@ export default function MerchantAnalyticsScreen() {
             <Card style={styles.cardGap}>
               <Text style={styles.sectionTitle}>Latest Activity</Text>
               <Text style={styles.noteText}>{analytics.latestPaidAt ? `Last payment ${timeAgo(analytics.latestPaidAt)}` : 'No paid invoice yet.'}</Text>
-              <Button label="Open Merchant QR" onPress={() => router.push('/merchant' as any)} />
+              <Button label="Create payment request" onPress={() => router.push('/merchant-request' as any)} />
             </Card>
           </>
         )}

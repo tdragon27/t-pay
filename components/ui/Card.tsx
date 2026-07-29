@@ -1,7 +1,7 @@
 ﻿import React from 'react';
 import { View, StyleSheet, type ViewProps } from 'react-native';
 
-import { Colors, Radius, Spacing, Shadow } from '@/constants/theme';
+import { Colors, Layout, Radius, Shadow } from '@/constants/theme';
 
 interface CardProps extends ViewProps {
   glow?: boolean;
@@ -28,9 +28,9 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: Colors.surface,
     borderRadius: Radius.lg,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: Colors.border,
-    padding: Spacing.md,
+    padding: Layout.cardPadding,
   },
   elevated: {
     backgroundColor: Colors.elevated,

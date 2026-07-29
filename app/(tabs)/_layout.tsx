@@ -48,7 +48,7 @@ function TabBackground() {
 
 export default function TabsLayout() {
   const { width } = useWindowDimensions();
-  const webTabWidth = Math.min(Math.max(width - 24, 0), 536);
+  const webTabWidth = Math.min(Math.max(width - 24, 0), 480);
   const webTabOffset = Math.max(12, (width - webTabWidth) / 2);
 
   return (
@@ -83,7 +83,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="portfolio"
         options={{
-          title: 'Hoạt động',
+          title: 'Activity',
           tabBarIcon: ({ focused }) => (
             <TabIcon
               name={focused ? 'time' : 'time-outline'}
@@ -95,7 +95,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="merchant"
         options={{
-          title: 'Business',
+          title: 'Merchant',
           tabBarIcon: ({ focused }) => (
             <TabIcon
               name={focused ? 'storefront' : 'storefront-outline'}
@@ -206,8 +206,8 @@ const styles = StyleSheet.create({
   },
   tabLabel: {
     fontFamily: FontFamily.bodyMedium,
-    fontSize: 10.5,
-    lineHeight: 13,
+    fontSize: 11,
+    lineHeight: 14,
     includeFontPadding: false,
     marginTop: 1,
   },

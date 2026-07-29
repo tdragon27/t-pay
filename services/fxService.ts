@@ -16,6 +16,7 @@ import { ERC20_ABI, getPublicClient } from '@/lib/viemClient';
 import { loadPrivateKey } from '@/lib/wallet';
 import { convertUsdToLocal, getUsdToVndRate } from '@/services/fiatRateService';
 import { normalizeDecimalInput } from '@/utils/format';
+import { friendlyFxError } from '@/utils/fxErrors';
 
 export type LocalCurrency = 'USD' | 'VND';
 export type FxProvider = 'stablefx' | 'dex';
@@ -76,6 +77,18 @@ export interface FxSwapResult {
 
 const DEFAULT_DEADLINE_SECONDS = 90;
 const DEFAULT_SLIPPAGE_BPS = 50;
+const QUOTE_TIMEOUT_MS = 12_000;
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<T>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+  });
+
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
 
 // Arc App Kit docs: among testnets, Arc Testnet Swap supports USDC, EURC, and cirBTC only.
 const ARC_APP_KIT_SWAP_SYMBOLS = new Set<FxTokenSymbol>(['USDC', 'EURC', 'cirBTC']);
@@ -128,21 +141,6 @@ function resolveProvider(fromSymbol: FxTokenSymbol, toSymbol: FxTokenSymbol, ove
   if (override === 'dex') return 'dex';
   if (override === 'stablefx') return 'stablefx';
   return isArcAppKitSwapAvailable(fromSymbol, toSymbol) ? 'stablefx' : 'dex';
-}
-
-function compactFxError(error: unknown, fallback: string) {
-  const raw = (error as any)?.shortMessage || (error as any)?.message || String(error || fallback);
-  const firstLine = raw.split('\n')[0]?.trim() || fallback;
-  const lower = firstLine.toLowerCase();
-
-  if (lower.includes('insufficient')) return firstLine;
-  if (lower.includes('kit key') || lower.includes('app kit')) return firstLine;
-  if (lower.includes('network') || lower.includes('fetch') || lower.includes('timed out')) {
-    return 'Unable to reach the live Arc swap provider. Check your internet connection and try again.';
-  }
-  if (lower.includes('not supported') || lower.includes('not configured')) return firstLine;
-
-  return firstLine.length > 180 ? `${firstLine.slice(0, 177)}...` : firstLine;
 }
 
 async function readTokenBalanceForPrivateKey(privateKey: string, symbol: FxTokenSymbol) {
@@ -228,13 +226,17 @@ export async function getFxQuote(input: {
   if (!privateKey) throw new Error('Wallet private key is not available. Unlock or import a wallet first.');
 
   try {
-    const appKitQuote = await estimateArcStableSwapWithAppKit({
-      privateKey,
-      fromSymbol: input.fromSymbol,
-      toSymbol: input.toSymbol,
-      amount: decimalString(amountInRaw, fromToken.decimals),
-      slippageBps,
-    });
+    const appKitQuote = await withTimeout(
+      estimateArcStableSwapWithAppKit({
+        privateKey,
+        fromSymbol: input.fromSymbol,
+        toSymbol: input.toSymbol,
+        amount: decimalString(amountInRaw, fromToken.decimals),
+        slippageBps,
+      }),
+      QUOTE_TIMEOUT_MS,
+      'Swap quote timed out.',
+    );
 
     const amountOutRaw = parseAmount(appKitQuote.expectedOut, toToken.decimals);
     const minOutRaw = parseAmount(appKitQuote.minOut || appKitQuote.expectedOut, toToken.decimals);
@@ -280,7 +282,11 @@ export async function getFxQuote(input: {
       routeSymbols: [input.fromSymbol, input.toSymbol],
     };
   } catch (err) {
-    throw new Error(compactFxError(err, 'Unable to fetch an Arc swap quote right now.'));
+    throw new Error(friendlyFxError(err, {
+      fromSymbol: input.fromSymbol,
+      toSymbol: input.toSymbol,
+      fallback: 'Unable to fetch an Arc swap quote right now.',
+    }));
   }
 }
 
@@ -330,7 +336,11 @@ export async function executeFxSwap(input: {
       quote,
     };
   } catch (err) {
-    throw new Error(compactFxError(err, 'Swap failed. Please try again.'));
+    throw new Error(friendlyFxError(err, {
+      fromSymbol: quote.fromToken,
+      toSymbol: quote.toToken,
+      fallback: 'Swap failed. Please try again.',
+    }));
   }
 }
 

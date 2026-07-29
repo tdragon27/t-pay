@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { UtilityBackButton } from '@/components/ui/UtilityBackButton';
-import { Colors, FontSize, Radius, Spacing } from '@/constants/theme';
+import { Colors, FontFamily, FontSize, Radius, Spacing, Typography } from '@/constants/theme';
 import { INTERVAL_PRESETS, isRecurringConfigured } from '@/constants/contracts';
 import { recurringService, type CreateSubParams, type Subscription } from '@/services/recurringService';
 import { useWalletStore } from '@/store/walletStore';
@@ -466,8 +466,8 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.bg },
   container: { padding: Spacing.lg, gap: Spacing.md, paddingBottom: 120 },
   heroRow: { flexDirection: 'row', alignItems: 'center', gap: 16 },
-  title: { color: Colors.text1, fontSize: FontSize.xxl, fontWeight: '800' },
-  subtitle: { color: Colors.text2, fontSize: FontSize.sm, lineHeight: 20 },
+  title: { color: Colors.text1, ...Typography.screenTitle },
+  subtitle: { color: Colors.text2, ...Typography.body },
   addButton: {
     width: 52,
     height: 52,
@@ -498,13 +498,13 @@ const styles = StyleSheet.create({
   loadingWrap: { alignItems: 'center', justifyContent: 'center', paddingVertical: 56, gap: 12 },
   loadingText: { color: Colors.text2, fontSize: FontSize.sm },
   errorCard: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: Colors.warningBg, borderColor: 'rgba(255,181,71,0.28)' },
-  errorTitle: { color: Colors.warning, fontSize: FontSize.sm, fontWeight: '800' },
+  errorTitle: { color: Colors.warning, ...Typography.cardTitle },
   errorBody: { color: Colors.text2, fontSize: FontSize.xs, lineHeight: 18, marginTop: 2 },
   retryButton: { paddingHorizontal: 10, paddingVertical: 7, borderRadius: Radius.full, backgroundColor: Colors.primaryGlow, borderWidth: 1, borderColor: Colors.primaryDim },
-  retryText: { color: Colors.primary, fontSize: FontSize.xs, fontWeight: '800' },
+  retryText: { color: Colors.primary, fontFamily: FontFamily.bodySemiBold, fontSize: FontSize.xs },
   emptyCard: { alignItems: 'center', gap: 12, paddingVertical: 28 },
-  emptyTitle: { color: Colors.text1, fontSize: FontSize.lg, fontWeight: '700' },
-  emptyText: { color: Colors.text2, fontSize: FontSize.sm, lineHeight: 20, textAlign: 'center' },
+  emptyTitle: { color: Colors.text1, ...Typography.sectionTitle },
+  emptyText: { color: Colors.text2, ...Typography.body, textAlign: 'center' },
   subCard: { gap: 14 },
   subHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   subAvatar: {
@@ -515,12 +515,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: 1,
   },
-  subAvatarText: { fontSize: FontSize.lg, fontWeight: '800' },
-  subTitle: { color: Colors.text1, fontSize: FontSize.md, fontWeight: '700' },
+  subAvatarText: { fontFamily: FontFamily.displaySemiBold, fontSize: FontSize.lg },
+  subTitle: { color: Colors.text1, ...Typography.cardTitle },
   subMeta: { color: Colors.text2, fontSize: FontSize.xs },
-  subAmount: { color: Colors.text1, fontSize: FontSize.md, fontWeight: '700' },
+  subAmount: { color: Colors.text1, fontFamily: FontFamily.bodySemiBold, fontSize: FontSize.md },
   statusBadge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: Radius.full, borderWidth: 1 },
-  statusBadgeText: { fontSize: FontSize.xs, fontWeight: '700', textTransform: 'uppercase' },
+  statusBadgeText: { fontFamily: FontFamily.bodySemiBold, fontSize: FontSize.xs },
   subGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   subGridItem: {
     flexBasis: '47%',
@@ -543,9 +543,9 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
   },
-  modalTitle: { color: Colors.text1, fontSize: FontSize.lg, fontWeight: '800' },
+  modalTitle: { color: Colors.text1, ...Typography.sectionTitle },
   modalBody: { padding: Spacing.lg, gap: Spacing.md, paddingBottom: 40 },
-  sectionLabel: { color: Colors.text2, fontSize: FontSize.sm, fontWeight: '600' },
+  sectionLabel: { color: Colors.text2, ...Typography.label },
   intervalRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   intervalChip: {
     paddingHorizontal: 14,
@@ -559,8 +559,8 @@ const styles = StyleSheet.create({
   intervalChipText: { color: Colors.text2, fontSize: FontSize.sm, fontWeight: '600' },
   intervalChipTextActive: { color: Colors.primary },
   infoCard: { gap: 8, backgroundColor: Colors.elevated },
-  infoTitle: { color: Colors.text1, fontSize: FontSize.sm, fontWeight: '700' },
-  infoText: { color: Colors.text2, fontSize: FontSize.sm, lineHeight: 20 },
+  infoTitle: { color: Colors.text1, ...Typography.cardTitle },
+  infoText: { color: Colors.text2, ...Typography.body },
   errorText: { color: Colors.error, fontSize: FontSize.sm },
   modalFooter: {
     padding: Spacing.lg,

@@ -27,7 +27,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Colors, FontFamily, Radius, FontSize, Spacing } from '@/constants/theme';
+import { Colors, Layout, Radius, Spacing, Typography } from '@/constants/theme';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -172,7 +172,7 @@ export function Button({
 
 const styles = StyleSheet.create({
   base: {
-    height:         56,   // ≥ 48 dp Android/iOS guideline (+ hitSlop adds more)
+    height:         Layout.controlHeight,
     borderRadius:   Radius.lg,
     alignItems:     'center',
     justifyContent: 'center',
@@ -184,7 +184,7 @@ const styles = StyleSheet.create({
 
   // Primary (gradient wrapper mirrors base dimensions exactly)
   gradient: {
-    height:         56,
+    height:         Layout.controlHeight,
     borderRadius:   Radius.lg,
     alignItems:     'center',
     justifyContent: 'center',
@@ -195,7 +195,7 @@ const styles = StyleSheet.create({
   // Flat variants
   secondary: {
     backgroundColor: Colors.elevated,
-    borderWidth:     1,
+    borderWidth:     StyleSheet.hairlineWidth,
     borderColor:     Colors.border,
   },
   ghost: {
@@ -223,9 +223,7 @@ const styles = StyleSheet.create({
 
   // Label variants
   label: {
-    fontSize:      FontSize.md,
-    fontFamily:    FontFamily.bodySemiBold,
-    letterSpacing: 0.3,
+    ...Typography.button,
   },
   labelPrimary: {
     color: Colors.bg,

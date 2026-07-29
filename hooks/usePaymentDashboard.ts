@@ -1,8 +1,16 @@
-﻿import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useActivityFeed } from '@/hooks/useActivityFeed';
-import { loadMerchantInvoices, type MerchantInvoice } from '@/services/merchantService';
+import {
+  loadCachedMerchantInvoices,
+  loadMerchantInvoices,
+  type MerchantInvoice,
+} from '@/services/merchantService';
 import { loadPendingTxs, type PendingTx } from '@/services/pendingTxService';
-import { loadSplitBills, type SplitBill } from '@/services/splitBillService';
+import {
+  loadCachedSplitBills,
+  loadSplitBills,
+  type SplitBill,
+} from '@/services/splitBillService';
 import type { UnifiedActivityItem } from '@/services/activityService';
 import type { CachedTransaction } from '@/utils/storage';
 import { buildActivePaymentItems, latestActivityPreview } from '@/utils/paymentDashboard';
@@ -25,25 +33,48 @@ export function usePaymentDashboard({
   const [pendingTxs, setPendingTxs] = useState<PendingTx[]>([]);
   const [isLoading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const refreshIdRef = useRef(0);
   const activity = useActivityFeed({ address, transactions, limit: 20 });
 
   const refreshDashboardData = useCallback(async () => {
+    const refreshId = ++refreshIdRef.current;
     setLoading(true);
+
     try {
-      const [nextSplits, nextInvoices, nextPending] = await Promise.all([
-        loadSplitBills().catch(() => [] as SplitBill[]),
-        address ? loadMerchantInvoices({ merchantAddress: address, preferBackend: true }).catch(() => [] as MerchantInvoice[]) : Promise.resolve([] as MerchantInvoice[]),
+      const [cachedSplits, cachedInvoices, nextPending] = await Promise.all([
+        loadCachedSplitBills().catch(() => [] as SplitBill[]),
+        loadCachedMerchantInvoices().catch(() => [] as MerchantInvoice[]),
         loadPendingTxs().catch(() => [] as PendingTx[]),
       ]);
+      if (refreshId !== refreshIdRef.current) return;
 
-      setSplits(nextSplits);
-      setInvoices(nextInvoices);
+      setSplits(cachedSplits);
+      setInvoices(cachedInvoices);
       setPendingTxs(nextPending);
       setError(null);
-    } catch (err: any) {
-      setError(err?.message ?? 'Unable to load active payments.');
-    } finally {
       setLoading(false);
+
+      // Remote and onchain reconciliation updates the snapshot in the
+      // background. It never holds the Home screen in a loading state.
+      void Promise.all([
+        loadSplitBills(),
+        address
+          ? loadMerchantInvoices({ merchantAddress: address, preferBackend: true })
+          : Promise.resolve([] as MerchantInvoice[]),
+      ]).then(([remoteSplits, remoteInvoices]) => {
+        if (refreshId !== refreshIdRef.current) return;
+        setSplits(remoteSplits);
+        setInvoices(remoteInvoices);
+      }).catch(() => {
+        if (refreshId === refreshIdRef.current) {
+          setError('Live payment sync is temporarily unavailable. Showing saved records.');
+        }
+      });
+    } catch {
+      if (refreshId === refreshIdRef.current) {
+        setError('Unable to load saved payment activity.');
+        setLoading(false);
+      }
     }
   }, [address]);
 
@@ -53,6 +84,9 @@ export function usePaymentDashboard({
 
   useEffect(() => {
     void refreshDashboardData();
+    return () => {
+      refreshIdRef.current += 1;
+    };
   }, [refreshDashboardData]);
 
   const activePayments = useMemo(
@@ -72,7 +106,8 @@ export function usePaymentDashboard({
     splits,
     invoices,
     pendingTxs,
-    isLoading: isLoading || activity.isLoading,
+    isLoading,
+    activityLoading: activity.isLoading,
     error: error ?? activity.error,
     refresh,
   };
