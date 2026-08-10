@@ -34,7 +34,9 @@ export interface CachedTransaction {
   hash: string;
   from: string;
   to: string;
-  value: string; // USDC amount as string
+  value: string; // Token amount as a display-safe decimal string.
+  // Optional so existing cached USDC records remain readable.
+  token?: string;
   timestamp: number;
   status: 'success' | 'failed' | 'pending';
   type: 'send' | 'receive' | 'bridge';

@@ -205,8 +205,8 @@ export default function MerchantLiteScreen() {
         <View style={styles.dashboard}>
           <MotionView variant="fade" style={styles.header}>
             <View style={styles.headerCopy}>
-              <Text style={styles.title}>Merchant</Text>
-              <Text style={styles.subtitle}>Accept USDC payments on Arc Testnet.</Text>
+              <Text style={styles.title}>Accept payments</Text>
+              <Text style={styles.subtitle}>Create a request, share it, and track payment status.</Text>
             </View>
           </MotionView>
 
@@ -222,7 +222,7 @@ export default function MerchantLiteScreen() {
 
           <MotionView delay={40}>
             <Button
-              label="Create payment request"
+              label="New payment request"
               icon={<Ionicons name="qr-code-outline" size={20} color={Colors.bg} />}
               onPress={goToCreate}
             />
@@ -247,9 +247,9 @@ export default function MerchantLiteScreen() {
               <View style={styles.emptyIcon}>
                 <Ionicons name="storefront-outline" size={24} color={Colors.primary} />
               </View>
-              <Text style={styles.emptyTitle}>No payments yet</Text>
-              <Text style={styles.emptyText}>Create your first request to receive USDC on Arc Testnet.</Text>
-              <Button label="Create payment request" onPress={goToCreate} style={styles.emptyButton} />
+              <Text style={styles.emptyTitle}>No payment requests yet</Text>
+              <Text style={styles.emptyText}>Create a request for a supported Arc Testnet asset, then share its QR or link.</Text>
+              <Button label="New payment request" onPress={goToCreate} style={styles.emptyButton} />
             </Card>
           ) : (
             <>

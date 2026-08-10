@@ -36,14 +36,14 @@ interface ProfileItem {
 const PROFILE_ITEMS: ProfileItem[] = [
   {
     title: 'Contacts',
-    detail: 'Trusted names and wallet addresses',
+    detail: 'Saved names and wallet addresses',
     icon: 'people-outline',
     route: '/contacts',
     accent: Colors.success,
   },
   {
-    title: 'Security and backup',
-    detail: 'PIN, biometrics, and recovery phrase',
+    title: 'Recovery & backup',
+    detail: '24-word phrase and optional advanced recovery',
     icon: 'shield-checkmark-outline',
     route: '/security-backup',
     accent: Colors.warning,

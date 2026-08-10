@@ -231,7 +231,7 @@ export default function BatchPayoutScreen() {
           </TouchableOpacity>
           <View style={styles.headerCopy}>
             <Text style={styles.headerTitle}>{step === 'review' ? 'Review batch' : 'Batch payouts'}</Text>
-            <Text style={styles.headerSubtitle}>One Arc transaction · USDC only</Text>
+            <Text style={styles.headerSubtitle}>USDC payouts on Arc Testnet</Text>
           </View>
           <View style={styles.headerSpacer} />
         </View>

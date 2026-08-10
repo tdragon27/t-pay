@@ -19,17 +19,24 @@ export type Hex = `0x${string}`;
 const SECURE_KEYS = {
   SEED_PHRASE: 'tpay_seed_phrase_v1',
   PRIVATE_KEY: 'tpay_private_key_v1',
+  ADVANCED_RECOVERY_ENABLED: 'tpay_advanced_recovery_enabled_v1',
 } as const;
+
+export const BIP39_RECOVERY_WORD_COUNT = 24;
+export const ADVANCED_SECRET_WORD_COUNT = 3;
 
 export interface WalletInfo {
   address: `0x${string}`;
   privateKey: Hex;
   mnemonic?: string;
+  /** Runtime-only. Never persist this alongside the recovery phrase. */
+  recoveryPassphrase?: string;
 }
 
 interface BrowserSessionWallet {
   privateKey: Hex;
   mnemonic?: string;
+  hasAdvancedRecovery: boolean;
 }
 
 // SecureStore has no web implementation. Browser preview credentials remain
@@ -64,6 +71,12 @@ function normalizeMnemonic(mnemonic: string): string {
   return mnemonic.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
+function normalizeRecoveryPassphrase(passphrase: string): string {
+  // BIP-39 uses UTF-8 NFKD for the optional passphrase. Do not lowercase,
+  // trim, or otherwise alter it: each character is part of the recovery key.
+  return passphrase.normalize('NFKD');
+}
+
 function checksumAddress(lowerHexNoPrefix: string): `0x${string}` {
   const hashHex = bytesToHex(new Uint8Array(keccak_256(new TextEncoder().encode(lowerHexNoPrefix))));
   let out = '0x';
@@ -82,19 +95,47 @@ function addressFromPrivateKeyBytes(privateKeyBytes: Uint8Array): `0x${string}` 
   return checksumAddress(addressLower);
 }
 
-export async function createNewWallet(): Promise<WalletInfo> {
-  const mnemonic = generateBip39Mnemonic(wordlist, 128);
-  return deriveFromMnemonic(mnemonic);
+/**
+ * Creates three random BIP-39 English words for T Pay's Advanced Wallet mode.
+ * They form a BIP-39 passphrase, not a non-standard 25th mnemonic word.
+ */
+export function generateAdvancedSecretWords(): string {
+  // generateMnemonic uses the platform CSPRNG. The first three words are then
+  // used as an independently backed-up passphrase in the deterministic seed.
+  return generateBip39Mnemonic(wordlist, 128)
+    .split(' ')
+    .slice(0, ADVANCED_SECRET_WORD_COUNT)
+    .join(' ');
 }
 
-export async function deriveFromMnemonic(mnemonic: string): Promise<WalletInfo> {
+/** Normalizes the three generated BIP-39 words for Advanced Wallet recovery. */
+export function normalizeAdvancedSecretWords(words: string): string {
+  return words.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+export function hasValidAdvancedSecretWords(words: string): boolean {
+  const normalized = normalizeAdvancedSecretWords(words);
+  const entries = normalized ? normalized.split(' ') : [];
+  return entries.length === ADVANCED_SECRET_WORD_COUNT && entries.every((word) => wordlist.includes(word));
+}
+
+export async function createNewWallet(recoveryPassphrase = ''): Promise<WalletInfo> {
+  const mnemonic = generateBip39Mnemonic(wordlist, 256);
+  return deriveFromMnemonic(mnemonic, recoveryPassphrase);
+}
+
+export async function deriveFromMnemonic(
+  mnemonic: string,
+  recoveryPassphrase = '',
+): Promise<WalletInfo> {
   const normalized = normalizeMnemonic(mnemonic);
   if (!validateBip39Mnemonic(normalized, wordlist)) {
     throw new Error('Invalid seed phrase. Please check each word and try again.');
   }
 
   // MetaMask-compatible path: m/44'/60'/0'/0/0
-  const seed = mnemonicToSeedSync(normalized);
+  const normalizedPassphrase = normalizeRecoveryPassphrase(recoveryPassphrase);
+  const seed = mnemonicToSeedSync(normalized, normalizedPassphrase);
   const root = HDKey.fromMasterSeed(seed);
   const child = root.derive(DERIVATION_PATH);
   if (!child.privateKey) {
@@ -108,6 +149,7 @@ export async function deriveFromMnemonic(mnemonic: string): Promise<WalletInfo> 
     address,
     privateKey,
     mnemonic: normalized,
+    recoveryPassphrase: normalizedPassphrase || undefined,
   };
 }
 
@@ -132,6 +174,7 @@ export async function saveWalletSecurely(wallet: WalletInfo): Promise<void> {
     browserSessionWallet = {
       privateKey: wallet.privateKey,
       mnemonic: wallet.mnemonic,
+      hasAdvancedRecovery: Boolean(wallet.recoveryPassphrase),
     };
     return;
   }
@@ -144,6 +187,15 @@ export async function saveWalletSecurely(wallet: WalletInfo): Promise<void> {
       keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
     });
   }
+  if (wallet.recoveryPassphrase) {
+    await SecureStore.setItemAsync(SECURE_KEYS.ADVANCED_RECOVERY_ENABLED, '1', {
+      keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+    });
+  } else {
+    await SecureStore.deleteItemAsync(SECURE_KEYS.ADVANCED_RECOVERY_ENABLED);
+  }
+  // Intentionally do not persist wallet.recoveryPassphrase. Advanced Wallet
+  // users must keep the three secret words separately from their 24 words.
 }
 
 export async function loadPrivateKey(): Promise<Hex | null> {
@@ -161,6 +213,14 @@ export async function loadSeedPhrase(): Promise<string | null> {
   return SecureStore.getItemAsync(SECURE_KEYS.SEED_PHRASE);
 }
 
+/** Returns only a non-sensitive marker; the three secret words are never stored. */
+export async function hasAdvancedRecoveryPassphrase(): Promise<boolean> {
+  if (usesEphemeralBrowserWallet()) {
+    return browserSessionWallet?.hasAdvancedRecovery ?? false;
+  }
+  return (await SecureStore.getItemAsync(SECURE_KEYS.ADVANCED_RECOVERY_ENABLED)) === '1';
+}
+
 export async function hasWallet(): Promise<boolean> {
   if (usesEphemeralBrowserWallet()) {
     return browserSessionWallet !== null;
@@ -176,6 +236,7 @@ export async function wipeWallet(): Promise<void> {
   }
   await SecureStore.deleteItemAsync(SECURE_KEYS.PRIVATE_KEY);
   await SecureStore.deleteItemAsync(SECURE_KEYS.SEED_PHRASE);
+  await SecureStore.deleteItemAsync(SECURE_KEYS.ADVANCED_RECOVERY_ENABLED);
 }
 
 export function validateMnemonic(mnemonic: string): boolean {

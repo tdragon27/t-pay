@@ -18,7 +18,9 @@ export function isPinSecurityEnabled() {
   // Web preview wallets are intentionally session-only. Native SecureStore,
   // biometric authentication, and persistent PIN protection are unavailable.
   if (Platform.OS === 'web') return false;
-  const raw = String(process.env.EXPO_PUBLIC_PIN_SECURITY_ENABLED ?? 'true').trim().toLowerCase();
+  // This public testnet build keeps PIN protection opt-in. A production build
+  // must explicitly enable it rather than silently relying on this default.
+  const raw = String(process.env.EXPO_PUBLIC_PIN_SECURITY_ENABLED ?? 'false').trim().toLowerCase();
   return !['0', 'false', 'off', 'disabled', 'no'].includes(raw);
 }
 

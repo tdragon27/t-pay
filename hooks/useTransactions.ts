@@ -1,14 +1,14 @@
 import { useEffect, useCallback } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getPublicClient, ERC20_ABI } from '@/lib/viemClient';
-import { TOKEN_ADDRESSES } from '@/constants/chains';
+import { SUPPORTED_ARC_TESTNET_TOKENS } from '@/constants/tokens';
 import {
   saveCachedTransactions,
   loadCachedTransactions,
   type CachedTransaction,
 } from '@/utils/storage';
 import { useWalletStore } from '@/store/walletStore';
-import { formatUsdc } from '@/utils/format';
+import { formatTokenAmount } from '@/utils/format';
 
 interface BridgeJob {
   id: string;
@@ -46,23 +46,38 @@ async function buildOnChainTransactions(address: `0x${string}`): Promise<CachedT
   const fromBlock = latestBlock > TX_LOOKBACK_BLOCKS ? latestBlock - TX_LOOKBACK_BLOCKS : 0n;
   const transferEvent = ERC20_ABI.find((item: any) => item.type === 'event' && item.name === 'Transfer') as any;
 
-  const sentLogs = await client.getLogs({
-    address: TOKEN_ADDRESSES.ARC_USDC,
-    event: transferEvent,
-    args: { from: address },
-    fromBlock,
-    toBlock: 'latest',
-  });
-  const receivedLogs = await client.getLogs({
-    address: TOKEN_ADDRESSES.ARC_USDC,
-    event: transferEvent,
-    args: { to: address },
-    fromBlock,
-    toBlock: 'latest',
-  });
+  // Query each centrally verified Arc Testnet asset. A single RPC failure
+  // must not hide the rest of the wallet history or the local cache.
+  const tokenLogGroups = await Promise.all(
+    SUPPORTED_ARC_TESTNET_TOKENS.map(async (token) => {
+      try {
+        const [sentLogs, receivedLogs] = await Promise.all([
+          client.getLogs({
+            address: token.contractAddress,
+            event: transferEvent,
+            args: { from: address },
+            fromBlock,
+            toBlock: 'latest',
+          }),
+          client.getLogs({
+            address: token.contractAddress,
+            event: transferEvent,
+            args: { to: address },
+            fromBlock,
+            toBlock: 'latest',
+          }),
+        ]);
+        return { token, entries: [...sentLogs, ...receivedLogs] };
+      } catch {
+        return { token, entries: [] as any[] };
+      }
+    }),
+  );
 
-  const logs = [...sentLogs, ...receivedLogs].filter((log) => log.transactionHash && log.blockNumber);
-  const blockNumbers = Array.from(new Set(logs.map((log) => log.blockNumber!.toString())));
+  const logs = tokenLogGroups.flatMap(({ token, entries }) => entries
+    .filter((log) => log.transactionHash && log.blockNumber)
+    .map((log) => ({ token, log })));
+  const blockNumbers = Array.from(new Set(logs.map(({ log }) => log.blockNumber!.toString())));
   const blockTimestamps = new Map<string, number>();
 
   for (const blockNumber of blockNumbers) {
@@ -72,7 +87,7 @@ async function buildOnChainTransactions(address: `0x${string}`): Promise<CachedT
 
   const normalizedAddress = address.toLowerCase();
 
-  return logs.map((log) => {
+  return logs.map(({ token, log }) => {
     const args = (log as any).args ?? {};
     const from = String(args.from ?? '').toLowerCase();
     const value = (args.value ?? 0n) as bigint;
@@ -83,7 +98,8 @@ async function buildOnChainTransactions(address: `0x${string}`): Promise<CachedT
       hash: log.transactionHash!,
       from: String(args.from ?? ''),
       to: String(args.to ?? ''),
-      value: formatUsdc(value),
+      value: formatTokenAmount(value, token.decimals, token.displayDecimals),
+      token: token.symbol,
       timestamp,
       status: 'success',
       type: isSend ? 'send' : 'receive',
@@ -121,6 +137,7 @@ export function useTransactions() {
           from: address,
           to: job.destAddress,
           value: job.amount,
+          token: 'USDC',
           timestamp: Math.floor(job.createdAt / 1000),
           status: job.status === 'success' ? 'success' : 'failed',
           type: 'bridge' as const,
@@ -138,6 +155,7 @@ export function useTransactions() {
           from: 'faucet',
           to: address,
           value: faucet.amount,
+          token: 'USDC',
           timestamp: Math.floor(faucet.timestamp / 1000),
           status: faucet.status === 'success' ? 'success' : 'failed',
           type: 'receive' as const,

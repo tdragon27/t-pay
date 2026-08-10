@@ -40,9 +40,9 @@ const PRIMARY_ACTIONS: PayAction[] = [
     color: '#59E0C5',
   },
   {
-    title: 'Scan',
-    icon: 'scan-outline',
-    route: '/scan',
+    title: 'Split',
+    icon: 'people-outline',
+    route: '/split-bill',
     color: '#9A8CFF',
   },
 ];
@@ -55,10 +55,10 @@ const MORE_ACTIONS: PayAction[] = [
     color: '#6FA8FF',
   },
   {
-    title: 'Contacts',
-    icon: 'people-outline',
-    route: '/contacts',
-    color: Colors.primary,
+    title: 'Scan QR',
+    icon: 'scan-outline',
+    route: '/scan',
+    color: '#9A8CFF',
   },
   {
     title: 'Swap',
@@ -136,8 +136,6 @@ function UtilityAction({ action }: { action: PayAction }) {
 }
 
 export default function PayHubScreen() {
-  const router = useRouter();
-
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <LinearGradient
@@ -153,8 +151,8 @@ export default function PayHubScreen() {
       >
         <MotionView variant="fade" style={styles.header}>
           <Text style={styles.kicker}>PAYMENTS</Text>
-          <Text style={styles.title}>Move Money</Text>
-          <Text style={styles.subtitle}>Fast, user-confirmed payments on Arc.</Text>
+          <Text style={styles.title}>Payments</Text>
+          <Text style={styles.subtitle}>Send, request, or split a payment on Arc Testnet.</Text>
         </MotionView>
 
         <MotionView delay={35} style={styles.contextStrip}>
@@ -162,8 +160,8 @@ export default function PayHubScreen() {
             <Ionicons name="wallet-outline" size={17} color={Colors.primary} />
           </View>
           <View style={styles.contextCopy}>
-            <Text style={styles.contextTitle}>Choose an asset when you send</Text>
-            <Text style={styles.contextDetail}>Only assets with an Arc Testnet balance are shown.</Text>
+            <Text style={styles.contextTitle}>User-confirmed payments</Text>
+            <Text style={styles.contextDetail}>Choose a supported asset when you send or request.</Text>
           </View>
         </MotionView>
 
@@ -174,37 +172,8 @@ export default function PayHubScreen() {
         </MotionView>
 
         <MotionView delay={105}>
-          <TouchableOpacity
-            style={styles.splitHitbox}
-            activeOpacity={0.74}
-            onPress={() => {
-              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              router.push('/split-bill' as any);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Split a bill"
-          >
-            <LiquidGlassSurface
-              tone="accent"
-              intensity={38}
-              style={styles.splitGlass}
-              contentStyle={styles.splitContent}
-            >
-              <View style={styles.splitIcon}>
-                <Ionicons name="people-outline" size={22} color="#B8AEFF" />
-              </View>
-              <View style={styles.splitCopy}>
-                <Text style={styles.splitTitle}>Split a bill</Text>
-                <Text style={styles.splitDetail}>Share one USDC request with your group.</Text>
-              </View>
-              <Ionicons name="arrow-forward" size={18} color={Colors.text2} />
-            </LiquidGlassSurface>
-          </TouchableOpacity>
-        </MotionView>
-
-        <MotionView delay={140}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>More Ways to Pay</Text>
+            <Text style={styles.sectionTitle}>More payment tools</Text>
             <Text style={styles.sectionHint}>Arc Testnet</Text>
           </View>
           <View style={styles.utilityGrid}>
@@ -349,20 +318,6 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.08)',
   },
   primaryLabel: { color: Colors.text1, fontSize: FontSize.sm, fontWeight: '600', marginTop: 8 },
-  splitHitbox: { marginTop: 12, borderRadius: 22 },
-  splitGlass: { borderRadius: 22 },
-  splitContent: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 15 },
-  splitIcon: {
-    width: 45,
-    height: 45,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(154,140,255,0.14)',
-  },
-  splitCopy: { flex: 1 },
-  splitTitle: { color: Colors.text1, fontSize: FontSize.md, fontWeight: '600' },
-  splitDetail: { color: Colors.text3, fontSize: FontSize.xs, lineHeight: 16, marginTop: 3 },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',

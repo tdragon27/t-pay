@@ -197,7 +197,8 @@ export default function FxScreen() {
     }
 
     if (!livePairSupported) {
-      setError(`Swapping ${fromSymbol} to ${toSymbol} is not connected yet.`);
+      setRouteUnavailable(true);
+      setError(`No live Arc Testnet route is available for ${fromSymbol} to ${toSymbol}.`);
       setQuote(null);
       return;
     }
@@ -371,7 +372,7 @@ export default function FxScreen() {
           {!livePairSupported ? (
             <View style={styles.routeHint}>
               <Ionicons name="information-circle-outline" size={15} color={Colors.text3} />
-              <Text style={styles.routeHintText}>{fromSymbol} to {toSymbol} is not connected yet.</Text>
+              <Text style={styles.routeHintText}>No live route is available for this pair right now.</Text>
             </View>
           ) : null}
         </Card>

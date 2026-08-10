@@ -1,6 +1,6 @@
 ﻿// app/(onboarding)/import-wallet.tsx
 // -----------------------------------------------------------------------------
-// Import an existing wallet via 12-word seed phrase or raw private key.
+// Import an existing wallet via BIP-39 recovery phrase or raw private key.
 // -----------------------------------------------------------------------------
 
 import React, { useState } from 'react';
@@ -21,8 +21,10 @@ import { Input } from '@/components/ui/Input';
 import { Card } from '@/components/ui/Card';
 import {
   deriveFromMnemonic,
+  hasValidAdvancedSecretWords,
   importFromPrivateKey,
   loadPrivateKey,
+  normalizeAdvancedSecretWords,
   saveWalletSecurely,
   validateMnemonic,
 } from '@/lib/wallet';
@@ -38,8 +40,11 @@ export default function ImportWalletScreen() {
 
   const [mode, setMode] = useState<Mode>('seed');
   const [input, setInput] = useState('');
+  const [secretWords, setSecretWords] = useState('');
+  const [usesAdvancedRecovery, setUsesAdvancedRecovery] = useState(false);
   const [loading, setLoading] = useState(false);
   const [showInput, setShowInput] = useState(false);
+  const [showSecretWords, setShowSecretWords] = useState(false);
   const [error, setError] = useState('');
 
   const handleImport = async () => {
@@ -59,7 +64,15 @@ export default function ImportWalletScreen() {
           setLoading(false);
           return;
         }
-        wallet = await deriveFromMnemonic(trimmed);
+        if (usesAdvancedRecovery && !hasValidAdvancedSecretWords(secretWords)) {
+          setError('Enter the exact 3 secret recovery words generated for this wallet.');
+          setLoading(false);
+          return;
+        }
+        wallet = await deriveFromMnemonic(
+          trimmed,
+          usesAdvancedRecovery ? normalizeAdvancedSecretWords(secretWords) : '',
+        );
       } else {
         wallet = await importFromPrivateKey(trimmed);
       }
@@ -80,8 +93,9 @@ export default function ImportWalletScreen() {
       await markOnboardingComplete();
       setAddress(wallet.address);
 
-      // Clear sensitive input immediately
-      setInput('');
+        // Clear sensitive input immediately
+        setInput('');
+        setSecretWords('');
 
       router.replace('/(tabs)/home');
     } catch (e: any) {
@@ -116,7 +130,13 @@ export default function ImportWalletScreen() {
               <TouchableOpacity
                 key={m}
                 style={[styles.modeBtn, mode === m && styles.modeBtnActive]}
-                onPress={() => { setMode(m); setInput(''); setError(''); }}
+                onPress={() => {
+                  setMode(m);
+                  setInput('');
+                  setSecretWords('');
+                  setUsesAdvancedRecovery(false);
+                  setError('');
+                }}
                 activeOpacity={0.8}
               >
                 <Text style={[styles.modeBtnText, mode === m && styles.modeBtnTextActive]}>
@@ -135,7 +155,7 @@ export default function ImportWalletScreen() {
             />
             <Text style={styles.infoText}>
               {mode === 'seed'
-                ? 'Enter your 12 or 24-word BIP39 seed phrase, separated by spaces.'
+                ? 'Enter your 12 or 24-word BIP-39 recovery phrase, separated by spaces.'
                 : 'Enter your 64-character hex private key (with or without 0x prefix).'}
             </Text>
           </Card>
@@ -178,6 +198,53 @@ export default function ImportWalletScreen() {
             }
           />
 
+          {mode === 'seed' && (
+            <View style={styles.advancedRecoveryWrap}>
+              <TouchableOpacity
+                style={styles.advancedRecoveryToggle}
+                onPress={() => {
+                  setUsesAdvancedRecovery((current) => !current);
+                  setSecretWords('');
+                  setError('');
+                }}
+                activeOpacity={0.8}
+              >
+                <View style={styles.advancedRecoveryIcon}>
+                  <Ionicons name="lock-closed-outline" size={18} color="#A894FF" />
+                </View>
+                <View style={styles.advancedRecoveryCopy}>
+                  <Text style={styles.advancedRecoveryTitle}>This is an Advanced Wallet</Text>
+                  <Text style={styles.advancedRecoverySub}>Restore with the 3 separate secret words.</Text>
+                </View>
+                <View style={[styles.toggleBox, usesAdvancedRecovery && styles.toggleBoxOn]}>
+                  {usesAdvancedRecovery && <Ionicons name="checkmark" size={15} color="#0A0A0F" />}
+                </View>
+              </TouchableOpacity>
+
+              {usesAdvancedRecovery && (
+                <Input
+                  label="3 Secret Recovery Words"
+                  value={secretWords}
+                  onChangeText={(text) => { setSecretWords(text); setError(''); }}
+                  placeholder="word1 word2 word3"
+                  secureTextEntry={!showSecretWords}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  spellCheck={false}
+                  rightIcon={
+                    <TouchableOpacity onPress={() => setShowSecretWords((current) => !current)}>
+                      <Ionicons
+                        name={showSecretWords ? 'eye-off-outline' : 'eye-outline'}
+                        size={20}
+                        color={Colors.text2}
+                      />
+                    </TouchableOpacity>
+                  }
+                />
+              )}
+            </View>
+          )}
+
           {/* Security warning */}
           <View style={styles.warnRow}>
             <Ionicons name="shield-outline" size={16} color={Colors.text3} />
@@ -191,7 +258,7 @@ export default function ImportWalletScreen() {
           <Button
             label="Import Wallet"
             loading={loading}
-            disabled={!input.trim()}
+            disabled={!input.trim() || (mode === 'seed' && usesAdvancedRecovery && !secretWords.trim())}
             onPress={handleImport}
           />
 
@@ -280,6 +347,38 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   seedInput:  { minHeight: 100, textAlignVertical: 'top', paddingTop: 12 },
+  advancedRecoveryWrap: { gap: Spacing.sm },
+  advancedRecoveryToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 12,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: 'rgba(168,148,255,0.3)',
+    backgroundColor: 'rgba(95,77,164,0.1)',
+  },
+  advancedRecoveryIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(168,148,255,0.14)',
+  },
+  advancedRecoveryCopy: { flex: 1, gap: 2 },
+  advancedRecoveryTitle: { fontFamily: FontFamily.bodySemiBold, fontSize: FontSize.sm, color: Colors.text1 },
+  advancedRecoverySub: { fontFamily: FontFamily.body, fontSize: FontSize.xs, color: Colors.text2, lineHeight: 17 },
+  toggleBox: {
+    width: 22,
+    height: 22,
+    borderRadius: 7,
+    borderWidth: 2,
+    borderColor: '#5F587F',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  toggleBoxOn: { backgroundColor: '#A894FF', borderColor: '#A894FF' },
   warnRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',

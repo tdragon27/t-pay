@@ -36,7 +36,7 @@ type HistoryRow = {
 const FILTERS: HistoryFilter[] = ['all', 'send', 'receive', 'split', 'invoice', 'batch', 'bridge', 'swap', 'request', 'recurring', 'market'];
 
 function rowFromCached(tx: CachedTransaction): HistoryRow {
-  return { id: tx.hash, type: tx.type, hash: tx.hash, amount: `${tx.value} USDC`, counterparty: tx.type === 'send' ? tx.to : tx.from, status: tx.status, timestamp: tx.timestamp, source: 'cache' };
+  return { id: tx.hash, type: tx.type, hash: tx.hash, amount: `${tx.value} ${tx.token ?? 'USDC'}`, counterparty: tx.type === 'send' ? tx.to : tx.from, status: tx.status, timestamp: tx.timestamp, source: 'cache' };
 }
 
 function rowFromPending(tx: PendingTx): HistoryRow {

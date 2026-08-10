@@ -115,7 +115,7 @@ function TokenPicker({
         <View style={styles.tokenBalanceWrap}>
           <Text style={styles.tokenBalanceLabel}>Balance</Text>
           <Text style={styles.tokenBalance} numberOfLines={1}>
-            {tokenBalances[token.symbol]?.isLoading ? 'Loading' : tokenBalances[token.symbol]?.formatted ?? '—'}
+            {tokenBalances[token.symbol]?.isLoading ? 'Loading' : (tokenBalances[token.symbol]?.formatted ?? '—')}
           </Text>
         </View>
         <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={18} color={Colors.text3} />
@@ -146,7 +146,7 @@ function TokenPicker({
                   <Text style={styles.tokenOptionName} numberOfLines={1}>{item.name}</Text>
                 </View>
                 <Text style={styles.tokenOptionBalance} numberOfLines={1}>
-                  {balance?.isLoading ? 'Loading' : `${balance?.formatted ?? '—'} ${item.symbol}`}
+                  {balance?.isLoading ? 'Loading' : (balance?.formatted ?? '—')}
                 </Text>
                 {active ? <Ionicons name="checkmark-circle" size={20} color={Colors.primary} /> : null}
               </TouchableOpacity>
@@ -342,7 +342,7 @@ export default function SmartQrScreen() {
                   <QRCode value={qrValue} size={qrSize} color={Colors.text1} backgroundColor={Colors.surface} />
                 </View>
               ) : null}
-              <Text style={styles.networkText}>Arc Testnet · {activeToken.symbol}</Text>
+              <Text style={styles.networkText}>Arc Testnet Â· {activeToken.symbol}</Text>
               {trackingError ? <Text style={styles.warningText}>{trackingError}</Text> : null}
               <View style={styles.actionRow}>
                 <Button label="Copy link" variant="secondary" onPress={copyQr} style={styles.flexButton} />
@@ -464,7 +464,7 @@ export default function SmartQrScreen() {
               </View>
               <View style={styles.resultCopy}>
                 <Text style={styles.resultTitle}>{requestIntent?.status === 'confirmed' ? 'Payment received' : 'Waiting for payment'}</Text>
-                <Text style={styles.resultSub}>Arc Testnet · {activeToken.symbol}</Text>
+                <Text style={styles.resultSub}>Arc Testnet Â· {activeToken.symbol}</Text>
               </View>
               <TouchableOpacity onPress={resetRequest} style={styles.newRequestButton} accessibilityLabel="Create another request">
                 <Ionicons name="add" size={20} color={Colors.primary} />
@@ -491,7 +491,7 @@ export default function SmartQrScreen() {
               <View style={styles.requestMeta}>
                 <Text style={styles.requestMetaLabel}>Payment request</Text>
                 <Text style={styles.requestMetaValue}>{requestIntent.amount} {activeToken.symbol}</Text>
-                <Text style={styles.networkText}>Contract {shortenAddress(activeToken.contractAddress, 8)} · {activeToken.decimals} decimals</Text>
+                <Text style={styles.networkText}>Contract {shortenAddress(activeToken.contractAddress, 8)} Â· {activeToken.decimals} decimals</Text>
               </View>
             ) : null}
             {trackingError ? <Text style={styles.warningText}>{trackingError}</Text> : null}

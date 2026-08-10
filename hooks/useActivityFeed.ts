@@ -12,7 +12,7 @@ function cachedTxToActivity(tx: CachedTransaction): UnifiedActivityItem {
     id: `cache_${tx.hash}`,
     type: tx.type === 'bridge' ? 'bridge' : tx.type,
     amount: tx.value,
-    token: 'USDC',
+    token: tx.token ?? 'USDC',
     direction: tx.type === 'send' ? 'outgoing' : 'incoming',
     status: tx.status === 'success' ? 'confirmed' : tx.status,
     timestamp: normalizeTimestamp(tx.timestamp),
@@ -20,7 +20,11 @@ function cachedTxToActivity(tx: CachedTransaction): UnifiedActivityItem {
     explorerUrl: arcExplorerTxUrl(tx.hash),
     sourceFeature: tx.type === 'bridge' ? 'bridge' : tx.type,
     counterparty: tx.type === 'send' ? tx.to : tx.from,
-    label: tx.type === 'send' ? 'USDC sent' : tx.type === 'receive' ? 'USDC received' : 'Bridge transfer',
+    label: tx.type === 'send'
+      ? `${tx.token ?? 'USDC'} sent`
+      : tx.type === 'receive'
+        ? `${tx.token ?? 'USDC'} received`
+        : 'Bridge transfer',
   };
 }
 

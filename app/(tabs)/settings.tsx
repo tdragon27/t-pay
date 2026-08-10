@@ -15,7 +15,7 @@ import Toast from 'react-native-toast-message';
 
 import { useWalletStore } from '@/store/walletStore';
 import { useArcWallet } from '@/hooks/useArcWallet';
-import { loadSeedPhrase } from '@/lib/wallet';
+import { hasAdvancedRecoveryPassphrase, loadSeedPhrase } from '@/lib/wallet';
 import { Colors, FontFamily, Layout, Spacing, Typography } from '@/constants/theme';
 import { getArcCapabilityStatus } from '@/services/capabilityService';
 import { checkArcRpcHealth, type ArcRpcHealth } from '@/services/arcHealthService';
@@ -66,6 +66,7 @@ function SeedPhraseModal({ visible, onClose }: { visible: boolean; onClose: () =
   const [phrase, setPhrase]     = useState<string[] | null>(null);
   const [error, setError]       = useState('');
   const [revealed, setRevealed] = useState(false);
+  const [advancedRecovery, setAdvancedRecovery] = useState(false);
 
   async function handleReveal() {
     setLoading(true);
@@ -76,12 +77,16 @@ function SeedPhraseModal({ visible, onClose }: { visible: boolean; onClose: () =
         setError('PIN or biometric unlock is required before revealing the seed phrase.');
         return;
       }
-      const seed = await loadSeedPhrase();
+      const [seed, hasAdvancedRecovery] = await Promise.all([
+        loadSeedPhrase(),
+        hasAdvancedRecoveryPassphrase(),
+      ]);
       if (!seed) {
         setError('No seed phrase found. This wallet may have been imported via private key.');
         return;
       }
       setPhrase(seed.split(' '));
+      setAdvancedRecovery(hasAdvancedRecovery);
       setRevealed(true);
     } catch (e: any) {
       setError(e?.message ?? 'Failed to load seed phrase.');
@@ -93,6 +98,7 @@ function SeedPhraseModal({ visible, onClose }: { visible: boolean; onClose: () =
   function handleClose() {
     setPhrase(null);
     setRevealed(false);
+    setAdvancedRecovery(false);
     setError('');
     onClose();
   }
@@ -122,7 +128,7 @@ function SeedPhraseModal({ visible, onClose }: { visible: boolean; onClose: () =
             <View style={styles.seedRevealWrap}>
               <View style={styles.seedBlurCard}>
                 <View style={styles.seedBlurGrid}>
-                  {Array.from({ length: 12 }).map((_, i) => (
+                  {Array.from({ length: 24 }).map((_, i) => (
                     <View key={i} style={styles.seedBlurChip}>
                       <Text style={styles.seedBlurNum}>{i + 1}</Text>
                       <Text style={styles.seedBlurWord}>******</Text>
@@ -177,6 +183,15 @@ function SeedPhraseModal({ visible, onClose }: { visible: boolean; onClose: () =
                 <Ionicons name="shield-checkmark-outline" size={16} color="#9090B0" />
                 <Text style={styles.copyPhraseBtnText}>Clipboard copy is disabled. Write the phrase down offline.</Text>
               </View>
+
+              {advancedRecovery && (
+                <View style={styles.advancedRecoveryNotice}>
+                  <Ionicons name="lock-closed-outline" size={16} color="#C5B8FF" />
+                  <Text style={styles.advancedRecoveryNoticeText}>
+                    This Advanced Wallet also requires the 3 secret recovery words you saved separately. T Pay cannot show them again.
+                  </Text>
+                </View>
+              )}
 
               {/* Hide again */}
               <TouchableOpacity
@@ -553,6 +568,8 @@ const styles = StyleSheet.create({
 
   copyPhraseBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 14, borderWidth: 1, borderColor: '#2A2A3A', borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.03)' },
   copyPhraseBtnText: { fontWeight: '500', fontSize: 14, color: '#9090B0' },
+  advancedRecoveryNotice: { flexDirection: 'row', alignItems: 'flex-start', gap: 9, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(168,148,255,0.3)', backgroundColor: 'rgba(95,77,164,0.12)' },
+  advancedRecoveryNoticeText: { flex: 1, fontFamily: FontFamily.body, fontSize: 12, color: '#D3CAFF', lineHeight: 18 },
 
   hideAgainBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10 },
   hideAgainText:{ fontSize: 13, color: '#5050A0' },

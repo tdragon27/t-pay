@@ -1,6 +1,6 @@
 ﻿// app/(onboarding)/create-wallet.tsx
 // -----------------------------------------------------------------------------
-// Creates a new HD wallet: generates 12-word mnemonic, shows it for backup,
+// Creates a new HD wallet: generates a 24-word mnemonic, shows it for backup,
 // then persists securely and navigates to the app.
 //
 // Upgrades over v1:
@@ -37,6 +37,8 @@ import Animated, {
 
 import {
   createNewWallet,
+  deriveFromMnemonic,
+  generateAdvancedSecretWords,
   importFromPrivateKey,
   loadPrivateKey,
   saveWalletSecurely,
@@ -49,7 +51,8 @@ import { FontFamily, Layout, Typography } from '@/constants/theme';
 
 // --- Types --------------------------------------------------------------------
 
-type Step = 'generating' | 'show_phrase' | 'saving' | 'success';
+type Step = 'choose_security' | 'generating' | 'show_phrase' | 'saving' | 'success';
+type WalletMode = 'basic' | 'advanced';
 
 // --- Success Screen -----------------------------------------------------------
 
@@ -158,33 +161,41 @@ export default function CreateWalletScreen() {
   const router    = useRouter();
   const { setAddress } = useWalletStore();
 
-  const [step, setStep]                     = useState<Step>('generating');
+  const [step, setStep]                     = useState<Step>('choose_security');
+  const [walletMode, setWalletMode]         = useState<WalletMode>('basic');
   const [mnemonic, setMnemonic]             = useState<string[]>([]);
+  const [secretWords, setSecretWords]       = useState<string[]>([]);
   const [walletAddress, setWalletAddress]   = useState('');
   const [generatedWallet, setGeneratedWallet] = useState<WalletInfo | null>(null);
-  const [confirmed, setConfirmed]           = useState(false);
+  const [phraseConfirmed, setPhraseConfirmed] = useState(false);
+  const [secretConfirmed, setSecretConfirmed] = useState(false);
   const [phraseHidden, setPhraseHidden]     = useState(true);
+  const [secretHidden, setSecretHidden]     = useState(true);
   const [isSaving, setIsSaving]             = useState(false);
 
   const autoRedirectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // --- Generate on mount ---------------------------------------------------
-
   useEffect(() => {
-    generate();
     return () => {
       if (autoRedirectRef.current) clearTimeout(autoRedirectRef.current);
     };
   }, []);
 
-  async function generate() {
+  async function generate(mode: WalletMode) {
     setStep('generating');
     try {
       await new Promise((r) => setTimeout(r, 700));   // brief UX delay
-      const wallet = await createNewWallet();
+      const generatedSecret = mode === 'advanced' ? generateAdvancedSecretWords() : '';
+      const wallet = await createNewWallet(generatedSecret);
+      setWalletMode(mode);
       setGeneratedWallet(wallet);
       setMnemonic(wallet.mnemonic!.split(' '));
+      setSecretWords(generatedSecret ? generatedSecret.split(' ') : []);
       setWalletAddress(wallet.address);
+      setPhraseHidden(true);
+      setSecretHidden(true);
+      setPhraseConfirmed(false);
+      setSecretConfirmed(false);
       setStep('show_phrase');
     } catch (e: any) {
       console.error('[create-wallet] generate error', e);
@@ -196,15 +207,38 @@ export default function CreateWalletScreen() {
     }
   }
 
+  async function regenerateSecretWords() {
+    if (walletMode !== 'advanced' || !generatedWallet?.mnemonic) return;
+
+    try {
+      const nextSecret = generateAdvancedSecretWords();
+      const wallet = await deriveFromMnemonic(generatedWallet.mnemonic, nextSecret);
+      setGeneratedWallet(wallet);
+      setSecretWords(nextSecret.split(' '));
+      setWalletAddress(wallet.address);
+      setSecretHidden(false);
+      setSecretConfirmed(false);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (e: any) {
+      Toast.show({
+        type: 'error',
+        text1: 'Could not generate secret words',
+        text2: e?.message ?? 'Please try again.',
+      });
+    }
+  }
+
   // --- Save & verify -------------------------------------------------------
 
   async function handleContinue() {
-    if (!confirmed) {
+    if (!phraseConfirmed || (walletMode === 'advanced' && !secretConfirmed)) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
       Toast.show({
         type:  'error',
         text1: 'Backup required',
-        text2: 'Please confirm you have written down your seed phrase.',
+        text2: walletMode === 'advanced'
+          ? 'Confirm that you saved both your 24 words and 3 secret words.'
+          : 'Please confirm you have written down your recovery phrase.',
       });
       return;
     }
@@ -268,6 +302,65 @@ export default function CreateWalletScreen() {
       text1: 'Clipboard copy is disabled',
       text2: 'Write the recovery phrase down offline and keep it private.',
     });
+  }
+
+  // --- Step: Choose protection ---------------------------------------------
+
+  if (step === 'choose_security') {
+    return (
+      <SafeAreaView style={styles.container}>
+        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+          <TouchableOpacity
+            onPress={() => safeBack(router)}
+            style={styles.backBtn}
+            hitSlop={{ top: 12, bottom: 12, left: 4, right: 24 }}
+          >
+            <Ionicons name="arrow-back" size={18} color="#9090B0" />
+            <Text style={styles.backText}>Back</Text>
+          </TouchableOpacity>
+
+          <View style={styles.choiceIcon}>
+            <Ionicons name="shield-checkmark-outline" size={32} color="#00D4FF" />
+          </View>
+          <Text style={styles.title}>Create your wallet</Text>
+          <Text style={styles.subtitle}>
+            Choose how you want to back up this self-custodial wallet. Both options stay on your device.
+          </Text>
+
+          <TouchableOpacity style={styles.optionCard} onPress={() => generate('basic')} activeOpacity={0.84}>
+            <View style={styles.optionIcon}>
+              <Ionicons name="key-outline" size={22} color="#00D4FF" />
+            </View>
+            <View style={styles.optionCopy}>
+              <Text style={styles.optionTitle}>Basic wallet</Text>
+              <Text style={styles.optionSub}>24 recovery words</Text>
+              <Text style={styles.optionBody}>A standard BIP-39 wallet backup.</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color="#65708A" />
+          </TouchableOpacity>
+
+          <TouchableOpacity style={[styles.optionCard, styles.optionCardAdvanced]} onPress={() => generate('advanced')} activeOpacity={0.84}>
+            <View style={[styles.optionIcon, styles.optionIconAdvanced]}>
+              <Ionicons name="lock-closed-outline" size={22} color="#A894FF" />
+            </View>
+            <View style={styles.optionCopy}>
+              <View style={styles.optionTitleRow}>
+                <Text style={styles.optionTitle}>Advanced wallet</Text>
+                <View style={styles.recommendedBadge}><Text style={styles.recommendedText}>EXTRA BACKUP</Text></View>
+              </View>
+              <Text style={styles.optionSub}>24 recovery words + 3 secret words</Text>
+              <Text style={styles.optionBody}>Three extra words are generated securely and must be backed up separately.</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color="#A894FF" />
+          </TouchableOpacity>
+
+          <View style={styles.choiceNotice}>
+            <Ionicons name="information-circle-outline" size={18} color="#9090B0" />
+            <Text style={styles.choiceNoticeText}>T Pay cannot recover either backup if it is lost.</Text>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    );
   }
 
   // --- Step: Generating ----------------------------------------------------
@@ -337,9 +430,9 @@ export default function CreateWalletScreen() {
           <Text style={styles.backText}>Back</Text>
         </TouchableOpacity>
 
-        <Text style={styles.title}>Your Secret Phrase</Text>
+        <Text style={styles.title}>Your Recovery Phrase</Text>
         <Text style={styles.subtitle}>
-          Write these 12 words down in order and store them somewhere safe.{' '}
+          Write these 24 words down in order and store them somewhere safe.{' '}
           <Text style={styles.danger}>Never share them with anyone.</Text>
         </Text>
 
@@ -386,6 +479,49 @@ export default function CreateWalletScreen() {
           )}
         </View>
 
+        {walletMode === 'advanced' && (
+          <View style={styles.secretCard}>
+            <View style={styles.secretHeader}>
+              <View style={styles.secretIcon}>
+                <Ionicons name="lock-closed-outline" size={20} color="#A894FF" />
+              </View>
+              <View style={styles.secretHeaderCopy}>
+                <Text style={styles.secretTitle}>3 Secret Recovery Words</Text>
+                <Text style={styles.secretSub}>Back these up separately from your 24 words.</Text>
+              </View>
+            </View>
+
+            {secretHidden ? (
+              <TouchableOpacity
+                style={styles.secretReveal}
+                onPress={() => setSecretHidden(false)}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="eye-off-outline" size={22} color="#A894FF" />
+                <Text style={styles.secretRevealText}>Tap to reveal secret words</Text>
+              </TouchableOpacity>
+            ) : (
+              <>
+                <View style={styles.secretWordsRow}>
+                  {secretWords.map((word, index) => (
+                    <View key={`${word}-${index}`} style={styles.secretWordChip}>
+                      <Text style={styles.secretWordNum}>{index + 1}</Text>
+                      <Text style={styles.secretWordText}>{word}</Text>
+                    </View>
+                  ))}
+                </View>
+                <TouchableOpacity style={styles.regenerateSecretBtn} onPress={regenerateSecretWords} activeOpacity={0.8}>
+                  <Ionicons name="refresh-outline" size={16} color="#A894FF" />
+                  <Text style={styles.regenerateSecretText}>Generate new secret words</Text>
+                </TouchableOpacity>
+              </>
+            )}
+            <Text style={styles.secretWarning}>
+              These words are not saved in T Pay. You need all 27 words to restore this wallet.
+            </Text>
+          </View>
+        )}
+
         {/* Copy button */}
         {!phraseHidden && (
           <TouchableOpacity
@@ -403,20 +539,55 @@ export default function CreateWalletScreen() {
         <TouchableOpacity
           style={styles.checkRow}
           onPress={() => {
+            if (phraseHidden) {
+              Toast.show({
+                type: 'info',
+                text1: 'Reveal your recovery words first',
+                text2: 'Review all 24 words before confirming your backup.',
+              });
+              return;
+            }
             Haptics.selectionAsync();
-            setConfirmed(!confirmed);
+            setPhraseConfirmed(!phraseConfirmed);
           }}
           activeOpacity={0.7}
           hitSlop={{ top: 4, bottom: 4 }}
         >
-          <View style={[styles.checkbox, confirmed && styles.checkboxOn]}>
-            {confirmed && <Ionicons name="checkmark" size={16} color="#0A0A0F" />}
+          <View style={[styles.checkbox, phraseConfirmed && styles.checkboxOn]}>
+            {phraseConfirmed && <Ionicons name="checkmark" size={16} color="#0A0A0F" />}
           </View>
           <Text style={styles.checkLabel}>
-            I have written down my seed phrase and understand it cannot be
+            I have written down my 24 recovery words and understand they cannot be
             recovered if lost.
           </Text>
         </TouchableOpacity>
+
+        {walletMode === 'advanced' && (
+          <TouchableOpacity
+            style={styles.checkRow}
+            onPress={() => {
+              if (secretHidden) {
+                Toast.show({
+                  type: 'info',
+                  text1: 'Reveal your secret words first',
+                  text2: 'Review all 3 words before confirming your backup.',
+                });
+                return;
+              }
+              Haptics.selectionAsync();
+              setSecretConfirmed(!secretConfirmed);
+            }}
+            activeOpacity={0.7}
+            hitSlop={{ top: 4, bottom: 4 }}
+          >
+            <View style={[styles.checkbox, secretConfirmed && styles.checkboxAdvancedOn]}>
+              {secretConfirmed && <Ionicons name="checkmark" size={16} color="#0A0A0F" />}
+            </View>
+            <Text style={styles.checkLabel}>
+              I have written down all 3 secret words separately and understand they cannot be recovered.
+            </Text>
+          </TouchableOpacity>
+        )}
 
         {/* Continue CTA */}
         <TouchableOpacity
@@ -424,10 +595,13 @@ export default function CreateWalletScreen() {
           activeOpacity={0.85}
           disabled={isSaving}
           hitSlop={{ top: 4, bottom: 4 }}
-          style={[styles.continueBtn, (!confirmed || isSaving) && styles.continueBtnDisabled]}
+          style={[
+            styles.continueBtn,
+            (!phraseConfirmed || (walletMode === 'advanced' && !secretConfirmed) || isSaving) && styles.continueBtnDisabled,
+          ]}
         >
           <LinearGradient
-            colors={confirmed && !isSaving ? ['#00D4FF', '#0066FF'] : ['#2A2A3A', '#2A2A3A']}
+            colors={phraseConfirmed && (walletMode !== 'advanced' || secretConfirmed) && !isSaving ? ['#00D4FF', '#0066FF'] : ['#2A2A3A', '#2A2A3A']}
             style={styles.continueGrad}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 0 }}
@@ -438,7 +612,7 @@ export default function CreateWalletScreen() {
               <Text
                 style={[
                   styles.continueBtnText,
-                  (!confirmed) && styles.continueBtnTextDim,
+                   (!phraseConfirmed || (walletMode === 'advanced' && !secretConfirmed)) && styles.continueBtnTextDim,
                 ]}
               >
                 I've Saved It — Continue
@@ -493,6 +667,57 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   danger: { color: '#FF4D6A' },
+
+  // Wallet protection choice
+  choiceIcon: {
+    width: 64,
+    height: 64,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0, 212, 255, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(0, 212, 255, 0.25)',
+    marginBottom: 20,
+  },
+  optionCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    padding: 16,
+    marginBottom: 12,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#2A2A3A',
+    backgroundColor: '#12121A',
+  },
+  optionCardAdvanced: {
+    borderColor: 'rgba(168, 148, 255, 0.38)',
+    backgroundColor: 'rgba(95, 77, 164, 0.12)',
+  },
+  optionIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0, 212, 255, 0.1)',
+  },
+  optionIconAdvanced: { backgroundColor: 'rgba(168, 148, 255, 0.13)' },
+  optionCopy: { flex: 1, gap: 3 },
+  optionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  optionTitle: { fontFamily: FontFamily.bodySemiBold, fontSize: 16, color: '#F0F0FF' },
+  optionSub: { fontFamily: FontFamily.bodyMedium, fontSize: 13, color: '#B8C4D9' },
+  optionBody: { fontFamily: FontFamily.body, fontSize: 12, lineHeight: 17, color: '#77829A' },
+  recommendedBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: 'rgba(168, 148, 255, 0.18)',
+  },
+  recommendedText: { fontFamily: FontFamily.bodySemiBold, fontSize: 9, letterSpacing: 0.7, color: '#C5B8FF' },
+  choiceNotice: { flexDirection: 'row', gap: 8, alignItems: 'center', marginTop: 10, paddingHorizontal: 4 },
+  choiceNoticeText: { flex: 1, fontFamily: FontFamily.body, fontSize: 12, lineHeight: 18, color: '#77829A' },
 
   browserNotice: {
     flexDirection: 'row',
@@ -589,6 +814,56 @@ const styles = StyleSheet.create({
     color:      '#F0F0FF',
   },
 
+  // Advanced recovery words
+  secretCard: {
+    padding: 16,
+    marginBottom: 16,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(168, 148, 255, 0.35)',
+    backgroundColor: 'rgba(95, 77, 164, 0.12)',
+  },
+  secretHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 },
+  secretIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(168, 148, 255, 0.16)',
+  },
+  secretHeaderCopy: { flex: 1, gap: 2 },
+  secretTitle: { fontFamily: FontFamily.bodySemiBold, fontSize: 15, color: '#F0F0FF' },
+  secretSub: { fontFamily: FontFamily.body, fontSize: 12, color: '#B8AEEA' },
+  secretReveal: {
+    minHeight: 72,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: 'rgba(0, 0, 0, 0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(168, 148, 255, 0.2)',
+  },
+  secretRevealText: { fontFamily: FontFamily.bodyMedium, fontSize: 13, color: '#D3CAFF' },
+  secretWordsRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
+  secretWordChip: {
+    flex: 1,
+    minWidth: 0,
+    borderRadius: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 10,
+    alignItems: 'center',
+    backgroundColor: '#191629',
+    borderWidth: 1,
+    borderColor: 'rgba(168, 148, 255, 0.3)',
+  },
+  secretWordNum: { fontFamily: FontFamily.mono, fontSize: 10, color: '#9685DF', marginBottom: 3 },
+  secretWordText: { fontFamily: FontFamily.bodySemiBold, fontSize: 12, color: '#F0F0FF' },
+  regenerateSecretBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingVertical: 8 },
+  regenerateSecretText: { fontFamily: FontFamily.bodyMedium, fontSize: 13, color: '#C5B8FF' },
+  secretWarning: { marginTop: 8, fontFamily: FontFamily.body, fontSize: 11, lineHeight: 16, color: '#B8AEEA' },
+
   // Copy
   copyBtn: {
     alignItems:      'center',
@@ -625,6 +900,10 @@ const styles = StyleSheet.create({
   checkboxOn: {
     backgroundColor: '#00D4FF',
     borderColor:     '#00D4FF',
+  },
+  checkboxAdvancedOn: {
+    backgroundColor: '#A894FF',
+    borderColor: '#A894FF',
   },
   checkmark: {
     color:      '#0A0A0F',
