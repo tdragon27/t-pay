@@ -20,6 +20,8 @@ export const toastConfig: ToastConfig = {
     <BaseToast
       {...props}
       style={{
+        width: '92%',
+        maxWidth: 440,
         backgroundColor: Colors.surface,
         borderLeftColor: Colors.success,
         borderLeftWidth: 4,
@@ -34,6 +36,8 @@ export const toastConfig: ToastConfig = {
     <BaseToast
       {...props}
       style={{
+        width: '92%',
+        maxWidth: 440,
         backgroundColor: Colors.surface,
         borderLeftColor: Colors.primary,
         borderLeftWidth: 4,
@@ -48,6 +52,8 @@ export const toastConfig: ToastConfig = {
     <ErrorToast
       {...props}
       style={{
+        width: '92%',
+        maxWidth: 440,
         backgroundColor: Colors.surface,
         borderLeftColor: Colors.error,
         borderLeftWidth: 4,

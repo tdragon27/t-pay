@@ -182,14 +182,14 @@ export default function FaucetScreen() {
             num={1}
             title="Copy your address"
             desc="Tap the address card above to copy your wallet address to clipboard."
-            accent="#00D4FF"
+            accent="#6CF4D5"
           />
           <View style={styles.stepConnector} />
           <StepCard
             num={2}
             title="Open Circle Faucet"
             desc='Tap "Open faucet.circle.com" below - it will open in your browser.'
-            accent="#8B79FF"
+            accent="#89E9D7"
           />
           <View style={styles.stepConnector} />
           <StepCard
@@ -223,7 +223,7 @@ export default function FaucetScreen() {
           hitSlop={{ top: 8, bottom: 8 }}
         >
           <LinearGradient
-            colors={['#8B79FF', '#5B4FCC']}
+            colors={['#89E9D7', '#16806A']}
             style={styles.ctaGradient}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 0 }}
@@ -270,12 +270,12 @@ const styles = StyleSheet.create({
   heroBadgeRow: { flexDirection: 'row', justifyContent: 'center', marginBottom: 20 },
   heroBadge: {
     flexDirection: 'row', alignItems: 'center', gap: 6,
-    backgroundColor: 'rgba(139,121,255,0.12)',
-    borderWidth: 1, borderColor: 'rgba(139,121,255,0.3)',
+    backgroundColor: 'rgba(108,244,213,0.12)',
+    borderWidth: 1, borderColor: 'rgba(108,244,213,0.3)',
     borderRadius: Radius.full, paddingHorizontal: 12, paddingVertical: 5,
   },
-  heroBadgeDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#8B79FF' },
-  heroBadgeText:{ fontFamily: 'SpaceMono-Regular', fontSize: 11, color: '#8B79FF', letterSpacing: 0.5 },
+  heroBadgeDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#89E9D7' },
+  heroBadgeText:{ fontFamily: 'SpaceMono-Regular', fontSize: 11, color: '#89E9D7', letterSpacing: 0.5 },
 
   // Title
   title: {
@@ -290,9 +290,9 @@ const styles = StyleSheet.create({
 
   // Address card
   addressCard: {
-    backgroundColor: '#0C1628',
+    backgroundColor: '#042922',
     borderRadius: 20, padding: 24,
-    borderWidth: 1, borderColor: '#1E2D40',
+    borderWidth: 1, borderColor: '#205248',
     alignItems: 'center', gap: 16,
     overflow: 'hidden', position: 'relative',
     marginBottom: 28,
@@ -300,14 +300,14 @@ const styles = StyleSheet.create({
   cardOrb: {
     position: 'absolute', top: -40, right: -40,
     width: 140, height: 140, borderRadius: 70,
-    backgroundColor: 'rgba(139,121,255,0.06)',
+    backgroundColor: 'rgba(108,244,213,0.06)',
   },
   addressCardLabel: {
     fontFamily: 'SpaceMono-Regular', fontSize: 10,
     color: Colors.text3, letterSpacing: 1.5,
   },
   qrWrap: {
-    padding: 12, backgroundColor: '#1A1A26',
+    padding: 12, backgroundColor: '#0C382F',
     borderRadius: 14, borderWidth: 1, borderColor: Colors.border,
   },
   addressPill: {
@@ -327,7 +327,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primaryGlow,
     paddingHorizontal: 8, paddingVertical: 4,
     borderRadius: Radius.full,
-    borderWidth: 1, borderColor: 'rgba(0,212,255,0.25)',
+    borderWidth: 1, borderColor: 'rgba(108,244,213,0.25)',
   },
   copyChipDone:  { backgroundColor: Colors.successBg, borderColor: 'rgba(0,232,143,0.3)' },
   copyChipText:  { fontSize: 11, color: Colors.primary, fontWeight: '600' },
@@ -382,7 +382,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     gap: 8, paddingVertical: 14,
     borderWidth: 1, borderColor: Colors.border,
-    borderRadius: Radius.lg, backgroundColor: 'rgba(0,212,255,0.04)',
+    borderRadius: Radius.lg, backgroundColor: 'rgba(108,244,213,0.04)',
   },
   secondaryBtnText: { fontWeight: '500', fontSize: 14, color: Colors.primary },
 });

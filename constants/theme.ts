@@ -1,15 +1,15 @@
 ﻿// Central design tokens for T Pay's quiet-fintech visual system.
 
 export const Colors = {
-  bg: '#07090D',
-  surface: '#10141B',
-  elevated: '#171C25',
-  border: '#242B36',
-  muted: '#344054',
+  bg: '#001713',
+  surface: '#042922',
+  elevated: '#0C382F',
+  border: '#205248',
+  muted: '#33665B',
 
-  primary: '#35D5F4',
-  primaryDim: '#1599B5',
-  primaryGlow: 'rgba(53, 213, 244, 0.12)',
+  primary: '#6CF4D5',
+  primaryDim: '#25BC9A',
+  primaryGlow: 'rgba(108,244,213, 0.12)',
 
   usdc: '#2775CA',
   usdcLight: '#6FA8FF',
@@ -21,9 +21,9 @@ export const Colors = {
   error: '#F97066',
   errorBg: 'rgba(249, 112, 102, 0.10)',
 
-  text1: '#F5F7FA',
-  text2: '#98A2B3',
-  text3: '#667085',
+  text1: '#F7FFFC',
+  text2: '#B8D5CD',
+  text3: '#8EB5AB',
 
   white: '#FFFFFF',
   black: '#000000',
@@ -31,9 +31,9 @@ export const Colors = {
 } as const;
 
 export const ActionColors = {
-  pay: '#35D5F4',
+  pay: '#6CF4D5',
   request: '#59E0C5',
-  split: '#8B79FF',
+  split: '#89E9D7',
   swap: '#F2A65A',
 } as const;
 
@@ -146,10 +146,10 @@ export const Shadow = {
 } as const;
 
 export const Glass = {
-  regular: 'rgba(13, 18, 26, 0.76)',
-  clear: 'rgba(14, 20, 29, 0.58)',
-  accent: 'rgba(24, 38, 56, 0.72)',
-  border: 'rgba(225, 247, 255, 0.13)',
+  regular: 'rgba(4,41,34, 0.76)',
+  clear: 'rgba(4,41,34, 0.58)',
+  accent: 'rgba(12,56,47, 0.72)',
+  border: 'rgba(184,255,236, 0.13)',
   highlight: 'rgba(255, 255, 255, 0.24)',
 } as const;
 

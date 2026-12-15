@@ -1,4 +1,4 @@
-﻿import React, { useMemo } from 'react';
+﻿import React, { useId, useState } from 'react';
 import {
   InputAccessoryView,
   Keyboard,
@@ -8,14 +8,17 @@ import {
   TextInput as RNTextInput,
   TouchableOpacity,
   View,
+  type StyleProp,
   type TextInputProps,
+  type ViewStyle,
 } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Colors, FontFamily, FontSize, Layout, Radius, Spacing, Typography } from '@/constants/theme';
 
 interface InputProps extends TextInputProps {
   label?: string;
-  error?: string;
+  error?: string | null;
+  containerStyle?: StyleProp<ViewStyle>;
+  leftIcon?: React.ReactNode;
   rightIcon?: React.ReactNode;
   onRightIconPress?: () => void;
   hint?: string;
@@ -29,6 +32,8 @@ function needsDoneAccessory(keyboardType?: TextInputProps['keyboardType']) {
 export function Input({
   label,
   error,
+  containerStyle,
+  leftIcon,
   rightIcon,
   onRightIconPress,
   hint,
@@ -43,36 +48,30 @@ export function Input({
   onBlur,
   ...rest
 }: InputProps) {
-  const borderColor = useSharedValue<string>(Colors.border);
+  const [focused, setFocused] = useState(false);
   const numericInput = needsDoneAccessory(keyboardType);
-  const generatedAccessoryId = useMemo(() => 'tpay-input-done-' + Math.random().toString(36).slice(2), []);
-  const accessoryId = inputAccessoryViewID || (Platform.OS === 'ios' && numericInput ? generatedAccessoryId : undefined);
-
-  const handleFocus: TextInputProps['onFocus'] = (event) => {
-    borderColor.value = withTiming(Colors.primary, { duration: 200 });
-    onFocus?.(event);
-  };
-
-  const handleBlur: TextInputProps['onBlur'] = (event) => {
-    borderColor.value = withTiming(error ? Colors.error : Colors.border, { duration: 200 });
-    onBlur?.(event);
-  };
+  const id = useId();
+  const accessoryId = inputAccessoryViewID ?? (Platform.OS === 'ios' && numericInput ? id : undefined);
 
   const handleSubmitEditing: TextInputProps['onSubmitEditing'] = (event) => {
     onSubmitEditing?.(event);
     if (!multiline) Keyboard.dismiss();
   };
 
-  const animStyle = useAnimatedStyle(() => ({
-    borderColor: error ? Colors.error : borderColor.value,
-  }));
-
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, containerStyle]}>
       {label ? <Text style={styles.label}>{label}</Text> : null}
-      <Animated.View style={[styles.inputWrap, animStyle]}>
+      <View style={[
+        styles.inputWrap,
+        !!rightIcon && styles.withSuffix,
+        !!error && styles.invalid,
+        focused && styles.focused,
+      ]}>
+        {leftIcon}
         <RNTextInput
-          style={[styles.input, multiline && styles.multilineInput, style]}
+          accessibilityLabel={label}
+          style={[styles.input, numericInput && styles.numeric, multiline && styles.multilineInput, style]}
+          underlineColorAndroid="transparent"
           placeholderTextColor={Colors.text3}
           selectionColor={Colors.primary}
           keyboardType={keyboardType}
@@ -81,34 +80,40 @@ export function Input({
           onSubmitEditing={handleSubmitEditing}
           inputAccessoryViewID={accessoryId}
           multiline={multiline}
-          onFocus={handleFocus}
-          onBlur={handleBlur}
+          onFocus={(event) => {
+            setFocused(true);
+            onFocus?.(event);
+          }}
+          onBlur={(event) => {
+            setFocused(false);
+            onBlur?.(event);
+          }}
           {...rest}
         />
-        {rightIcon ? (
-          <TouchableOpacity onPress={onRightIconPress} style={styles.rightIcon} activeOpacity={0.7}>
+        {rightIcon && onRightIconPress ? (
+          <TouchableOpacity accessibilityRole="button" onPress={onRightIconPress} style={styles.rightIcon} activeOpacity={0.7}>
             {rightIcon}
           </TouchableOpacity>
-        ) : null}
-      </Animated.View>
+        ) : rightIcon}
+      </View>
 
       {Platform.OS === 'ios' && numericInput && accessoryId ? (
         <InputAccessoryView nativeID={accessoryId}>
           <View style={styles.accessoryBar}>
-            <TouchableOpacity style={styles.doneButton} onPress={Keyboard.dismiss} activeOpacity={0.75}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Done editing" style={styles.doneButton} onPress={Keyboard.dismiss} activeOpacity={0.75}>
               <Text style={styles.doneText}>Done</Text>
             </TouchableOpacity>
           </View>
         </InputAccessoryView>
       ) : null}
 
-      {error ? <Text style={styles.error}>{error}</Text> : hint ? <Text style={styles.hint}>{hint}</Text> : null}
+      {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : hint ? <Text style={styles.hint}>{hint}</Text> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { gap: 6 },
+  container: { minWidth: 0, gap: 6 },
   label: {
     ...Typography.label,
     color: Colors.text2,
@@ -118,38 +123,54 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: Colors.elevated,
     borderRadius: Radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     borderColor: Colors.border,
     paddingHorizontal: Spacing.md,
+    gap: Spacing.sm,
     minHeight: Layout.controlHeight,
   },
+  withSuffix: { paddingRight: Spacing.sm },
+  invalid: { borderColor: Colors.error },
+  focused: { borderColor: Colors.primary },
   input: {
     flex: 1,
-    fontSize: 15,
-    lineHeight: 20,
+    minWidth: 0,
+    minHeight: Layout.controlHeight - 2,
+    padding: 0,
+    textAlignVertical: 'center',
+    fontSize: 16,
     color: Colors.text1,
     fontFamily: FontFamily.body,
-    paddingVertical: Spacing.sm + 4,
+    // Chromium can still draw its "auto" outline at width 0. Only the outer frame indicates focus.
+    ...(Platform.OS === 'web' ? { outlineStyle: 'solid' as const, outlineWidth: 0 } : {}),
+  },
+  numeric: {
+    fontSize: FontSize.lg,
+    fontFamily: FontFamily.bodyMedium,
+    fontVariant: ['tabular-nums'],
   },
   multilineInput: {
     minHeight: 96,
+    lineHeight: 22,
+    paddingVertical: 12,
     textAlignVertical: 'top',
   },
-  rightIcon: { paddingLeft: Spacing.sm },
+  rightIcon: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   accessoryBar: {
     minHeight: 44,
     alignItems: 'flex-end',
     justifyContent: 'center',
     paddingHorizontal: 14,
-    backgroundColor: '#141722',
+    backgroundColor: '#042922',
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: 'rgba(255,255,255,0.12)',
   },
   doneButton: {
     paddingHorizontal: 14,
-    paddingVertical: 8,
+    minHeight: 44,
+    justifyContent: 'center',
     borderRadius: Radius.full,
-    backgroundColor: 'rgba(0,212,255,0.14)',
+    backgroundColor: 'rgba(108,244,213,0.14)',
   },
   doneText: {
     color: Colors.primary,

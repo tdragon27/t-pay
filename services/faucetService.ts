@@ -1,3 +1,4 @@
+import { walletScope } from '@/utils/walletScope';
 // services/faucetService.ts ? v1.2.2
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { safeOpenUrl } from '@/utils/safeOpenUrl';
@@ -58,12 +59,12 @@ async function setCooldown(key: string, expiresAt: number): Promise<void> {
   await AsyncStorage.setItem(COOLDOWN_KEY, JSON.stringify(map));
 }
 
-async function saveHistory(result: FaucetResult): Promise<void> {
+async function saveHistory(result: FaucetResult, scope: string): Promise<void> {
   try {
-    const raw  = await AsyncStorage.getItem(HISTORY_KEY);
+    const raw  = await AsyncStorage.getItem(HISTORY_KEY + scope);
     const list = raw ? (JSON.parse(raw) as FaucetResult[]) : [];
     list.unshift(result);
-    await AsyncStorage.setItem(HISTORY_KEY, JSON.stringify(list.slice(0, 30)));
+    await AsyncStorage.setItem(HISTORY_KEY + scope, JSON.stringify(list.slice(0, 30)));
   } catch {}
 }
 
@@ -84,9 +85,9 @@ class FaucetService {
     return Math.max(0, Math.ceil(((map[key] ?? 0) - Date.now()) / 1000));
   }
 
-  async getHistory(): Promise<FaucetResult[]> {
+  async getHistory(scope = walletScope()): Promise<FaucetResult[]> {
     try {
-      const raw = await AsyncStorage.getItem(HISTORY_KEY);
+      const raw = await AsyncStorage.getItem(HISTORY_KEY + scope);
       return raw ? JSON.parse(raw) : [];
     } catch { return []; }
   }
@@ -96,6 +97,7 @@ class FaucetService {
     chainId:     number = 5042002,
     openBrowser: boolean = true,
   ): Promise<FaucetResult> {
+    const scope = walletScope();
     const providers = this.getProviders(chainId);
 
     if (providers.length === 0) {
@@ -125,7 +127,7 @@ class FaucetService {
                 status:    'success',
               };
               await setCooldown(`${provider.id}_${address.toLowerCase()}`, Date.now() + provider.cooldownMs);
-              await saveHistory(result);
+              await saveHistory(result, scope);
               return result;
             }
           }
@@ -144,7 +146,7 @@ class FaucetService {
       status: 'opened',
       error: 'Circle Faucet opened. Complete the claim in the browser; T Pay will show the transaction after it appears on-chain.',
     };
-    await saveHistory(result);
+    await saveHistory(result, scope);
     await setCooldown(`${best.id}_${address.toLowerCase()}`, Date.now() + 15_000);
     return result;
   }

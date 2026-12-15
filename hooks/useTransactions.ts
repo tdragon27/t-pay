@@ -1,3 +1,4 @@
+import { walletScope } from '@/utils/walletScope';
 import { useEffect, useCallback } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getPublicClient, ERC20_ABI } from '@/lib/viemClient';
@@ -8,7 +9,8 @@ import {
   type CachedTransaction,
 } from '@/utils/storage';
 import { useWalletStore } from '@/store/walletStore';
-import { formatTokenAmount } from '@/utils/format';
+import { formatUnits } from 'viem';
+import { mergeCachedTransactions } from '@/utils/transactionHistory';
 
 interface BridgeJob {
   id: string;
@@ -98,7 +100,11 @@ async function buildOnChainTransactions(address: `0x${string}`): Promise<CachedT
       hash: log.transactionHash!,
       from: String(args.from ?? ''),
       to: String(args.to ?? ''),
-      value: formatTokenAmount(value, token.decimals, token.displayDecimals),
+      value: formatUnits(value, token.decimals),
+      amountBaseUnits: value.toString(),
+      tokenDecimals: token.decimals,
+      tokenAddress: token.contractAddress,
+      logIndex: log.logIndex ?? undefined,
       token: token.symbol,
       timestamp,
       status: 'success',
@@ -111,6 +117,9 @@ export function useTransactions() {
   const { address, setTransactions, setTransactionsLoading } = useWalletStore();
 
   const fetchTransactions = useCallback(async () => {
+    const current = () => useWalletStore.getState().address === address;
+    if (!current()) return;
+    const scope = walletScope();
     if (!address) {
       setTransactionsLoading(false);
       return;
@@ -120,14 +129,15 @@ export function useTransactions() {
 
     try {
       const cached = await loadCachedTransactions(address);
+      if (!current()) return;
       if (cached.length > 0) {
         setTransactions(cached);
       }
 
       const onChainTxs = await buildOnChainTransactions(address);
-      const rawBridge = await AsyncStorage.getItem('tpay_bridge_jobs_v1');
+      const rawBridge = await AsyncStorage.getItem('tpay_bridge_jobs_v1' + scope);
       const bridgeJobs: BridgeJob[] = rawBridge ? JSON.parse(rawBridge) : [];
-      const rawFaucet = await AsyncStorage.getItem('tpay_faucet_history_v1');
+      const rawFaucet = await AsyncStorage.getItem('tpay_faucet_history_v1' + scope);
       const faucetHistory: FaucetResult[] = rawFaucet ? JSON.parse(rawFaucet) : [];
 
       const bridgeTxs: CachedTransaction[] = bridgeJobs
@@ -161,22 +171,16 @@ export function useTransactions() {
           type: 'receive' as const,
         }));
 
-      const seen = new Set<string>();
-      const merged = [...onChainTxs, ...bridgeTxs, ...faucetTxs, ...cached]
-        .sort((a, b) => b.timestamp - a.timestamp)
-        .filter((tx) => {
-          if (seen.has(tx.hash)) return false;
-          seen.add(tx.hash);
-          return true;
-        })
+      const merged = mergeCachedTransactions(onChainTxs, [...bridgeTxs, ...faucetTxs, ...cached])
         .slice(0, 50);
 
+      if (!current()) return;
       setTransactions(merged);
       await saveCachedTransactions(address, merged);
     } catch (error) {
       console.warn('[useTransactions] fetch error:', compactErrorMessage(error));
     } finally {
-      setTransactionsLoading(false);
+      if (current()) setTransactionsLoading(false);
     }
   }, [address, setTransactions, setTransactionsLoading]);
 

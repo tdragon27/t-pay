@@ -1,3 +1,6 @@
+import { useWalletStore } from '@/store/walletStore';
+import { walletScope } from '@/utils/walletScope';
+import { assertActive } from '@/lib/walletAccounts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import axios from 'axios';
 import * as ExpoLinking from 'expo-linking';
@@ -13,7 +16,7 @@ import { resolveArcTestnetTokenMetadata } from '@/constants/tokens';
 import { createArcWalletClient, ERC20_ABI, getPublicClient } from '@/lib/viemClient';
 import { waitForSuccessfulReceipt } from '@/lib/transactionReceipt';
 import { loadPrivateKey } from '@/lib/wallet';
-import { executeFxSwap, getFxQuote, type FxQuote } from '@/services/fxService';
+import type { FxQuote } from '@/services/fxService';
 import {
   buildSmartQrLink,
   type ParsedPaymentRequest,
@@ -85,6 +88,7 @@ export interface CreateMerchantInvoiceInput {
 }
 
 export interface PayMerchantInvoiceInput {
+  reviewed: MerchantInvoice;
   invoiceId: string;
   payerTokenSymbol?: FxTokenSymbol;
   providerOverride?: FxExecutionMode;
@@ -264,7 +268,8 @@ async function readLocalInvoicesRaw(): Promise<MerchantInvoice[]> {
 }
 
 export async function loadCachedMerchantInvoices(): Promise<MerchantInvoice[]> {
-  return mergeInvoices(await readLocalInvoicesRaw(), []);
+  const owner = useWalletStore.getState().address?.toLowerCase();
+  return mergeInvoices(await readLocalInvoicesRaw(), []).filter(item => item.merchantAddress.toLowerCase() === owner);
 }
 
 async function saveInvoices(invoices: MerchantInvoice[]) {
@@ -425,6 +430,7 @@ async function markInvoicePaidFromChain(
     label: paidInvoice.label,
     note: paidInvoice.note,
   });
+  if (paidInvoice.merchantAddress.toLowerCase() !== useWalletStore.getState().address?.toLowerCase()) return paidInvoice;
   await recordActivity({
     id: intentId,
     type: 'merchant_invoice',
@@ -474,30 +480,36 @@ export async function loadMerchantInvoicesWithStatus(options?: {
   merchantAddress?: string;
   preferBackend?: boolean;
 }): Promise<MerchantInvoiceLoadResult> {
-  const localInvoices = await readLocalInvoicesRaw();
+  const owner = (options?.merchantAddress ?? useWalletStore.getState().address)?.toLowerCase();
+  const owned = (item: MerchantInvoice) => item.merchantAddress.toLowerCase() === owner;
+  const localInvoices = (await readLocalInvoicesRaw()).filter(owned);
+  const saveOwned = async (items: MerchantInvoice[]) => {
+    const other = (await readLocalInvoicesRaw()).filter(item => !owned(item));
+    await saveInvoices([...items, ...other]);
+  };
   const shouldUseBackend = Boolean(options?.merchantAddress && (options?.preferBackend ?? true));
 
   if (!shouldUseBackend) {
     const normalized = mergeInvoices(localInvoices, []);
     const reconciled = await reconcileMerchantInvoicesOnchain(normalized);
-    await saveInvoices(reconciled);
+    await saveOwned(reconciled);
     return { invoices: reconciled, syncMode: 'local' };
   }
 
   const backend = await fetchBackendInvoicesByMerchant(options!.merchantAddress!);
-  const merged = mergeInvoices(backend.invoices, localInvoices);
+  const merged = mergeInvoices(backend.invoices.filter(owned), localInvoices);
   let reconciled = merged;
   try {
     reconciled = await reconcileMerchantInvoicesOnchain(merged);
   } catch {
-    await saveInvoices(merged);
+    await saveOwned(merged);
     return {
       invoices: merged,
       syncMode: 'degraded',
       warning: 'Onchain payment status is temporarily unavailable. T Pay will check again automatically.',
     };
   }
-  await saveInvoices(reconciled);
+  await saveOwned(reconciled);
   if (!backend.configured) return { invoices: reconciled, syncMode: 'local' };
   if (!backend.ok) {
     return {
@@ -659,7 +671,7 @@ export async function createMerchantInvoice(input: CreateMerchantInvoiceInput): 
   });
 
   if (ARC_CONTRACTS.MERCHANT_SETTLEMENT && input.createOnchain) {
-    const pk = await loadPrivateKey();
+    const pk = await loadPrivateKey(input.merchantAddress);
     if (!pk) {
       throw new Error('Wallet not found. Create or import a merchant wallet first.');
     }
@@ -699,7 +711,9 @@ export async function createMerchantInvoice(input: CreateMerchantInvoiceInput): 
   await saveOrReplaceInvoice(invoice);
   invoice = await syncMerchantInvoiceToBackend(invoice);
 
-  safeNotify(notifyInvoiceCreated(invoice.id, invoice.label, `${invoice.amount} ${invoice.tokenSymbol}`));
+  if (invoice.merchantAddress.toLowerCase() === useWalletStore.getState().address?.toLowerCase()) {
+    safeNotify(notifyInvoiceCreated(invoice.id, invoice.label, `${invoice.amount} ${invoice.tokenSymbol}`));
+  }
   safeNotify(recordPassportEvent(invoice.merchantAddress, {
     id: `merchant_invoice_create_${invoice.id}`,
     type: 'merchant_invoice_create',
@@ -722,11 +736,12 @@ export async function createMerchantInvoice(input: CreateMerchantInvoiceInput): 
 export async function cancelMerchantInvoice(id: string): Promise<MerchantInvoice> {
   const invoice = await getMerchantInvoiceById(id);
   if (!invoice) throw new Error('Invoice not found.');
+  assertActive(invoice.merchantAddress, useWalletStore.getState().address);
   if (invoice.status !== 'open') throw new Error('Only open invoices can be cancelled.');
 
   let txHash = invoice.txHash;
   if (invoice.settleMode === 'contract' && ARC_CONTRACTS.MERCHANT_SETTLEMENT) {
-    const pk = await loadPrivateKey();
+    const pk = await loadPrivateKey(invoice.merchantAddress);
     if (!pk) throw new Error('Wallet not found.');
 
     const publicClient = getPublicClient();
@@ -769,11 +784,20 @@ export async function cancelMerchantInvoice(id: string): Promise<MerchantInvoice
 }
 
 export async function payMerchantInvoice(
-  input: string | PayMerchantInvoiceInput,
+  request: PayMerchantInvoiceInput,
 ): Promise<MerchantPaymentResult> {
-  const request = typeof input === 'string' ? { invoiceId: input } : input;
+  const expected = useWalletStore.getState().address;
+  const scope = walletScope();
   const invoice = await getMerchantInvoiceById(request.invoiceId);
   if (!invoice) throw new Error('Invoice not found.');
+  const reviewed = request.reviewed;
+  if (invoice.id !== reviewed.id || invoice.contractInvoiceId !== reviewed.contractInvoiceId ||
+      invoice.merchantAddress.toLowerCase() !== reviewed.merchantAddress.toLowerCase() ||
+      invoice.settleMode !== reviewed.settleMode || invoice.tokenSymbol !== reviewed.tokenSymbol ||
+      invoice.amountRaw !== reviewed.amountRaw || invoice.amount !== reviewed.amount ||
+      invoice.expiresAt !== reviewed.expiresAt || invoice.settlementTokenSymbol !== invoice.tokenSymbol) {
+    throw new Error('Invoice changed. Review the updated payment request before paying.');
+  }
   if (invoice.status !== 'open') throw new Error(`Invoice is already ${invoice.status}.`);
   if (invoice.expiresAt <= Date.now()) {
     const expiredInvoice = normalizeInvoice({ ...invoice, status: 'expired', updatedAt: Date.now() });
@@ -789,43 +813,26 @@ export async function payMerchantInvoice(
     label: invoice.label,
   });
   const settlementToken = FX_TOKENS[invoice.tokenSymbol];
-  if (!settlementToken.address) throw new Error(`${invoice.tokenSymbol} is not configured on Arc.`);
-
-  const pk = await loadPrivateKey();
-  if (!pk) throw new Error('Wallet not found. Create or import a wallet first.');
-
-  const payerTokenSymbol = request.payerTokenSymbol ?? invoice.tokenSymbol;
-  let fxQuote: FxQuote | undefined;
-  let swapTxHash: string | undefined;
-
-  if (payerTokenSymbol !== invoice.tokenSymbol) {
-    fxQuote = await getFxQuote({
-      fromSymbol: payerTokenSymbol,
-      toSymbol: invoice.tokenSymbol,
-      amount: invoice.amount,
-      amountMode: 'EXACT_OUTPUT',
-      localCurrency: invoice.displayCurrency,
-      providerOverride: request.providerOverride,
-    });
-
-
-    const swapResult = await executeFxSwap({
-      fromSymbol: payerTokenSymbol,
-      toSymbol: invoice.tokenSymbol,
-      amount: invoice.amount,
-      amountMode: 'EXACT_OUTPUT',
-      providerOverride: request.providerOverride,
-      localCurrency: invoice.displayCurrency,
-      quote: fxQuote,
-    });
-
-    swapTxHash = swapResult.txHash;
+  const token = resolveArcTestnetTokenMetadata({
+    symbol: invoice.tokenSymbol, address: settlementToken?.address, decimals: settlementToken?.decimals,
+  });
+  if (!token || !settlementToken?.address) throw new Error('Unsupported Arc settlement asset.');
+  if (invoice.settleMode === 'contract' && !ARC_CONTRACTS.MERCHANT_SETTLEMENT) {
+    throw new Error('Merchant settlement contract is not configured.');
   }
-
-  const publicClient = getPublicClient();
-  const walletClient = createArcWalletClient(pk as Hex);
-  const account = walletClient.account!;
+  const payerTokenSymbol = request.payerTokenSymbol ?? invoice.tokenSymbol;
+  if (payerTokenSymbol !== invoice.tokenSymbol) throw new Error('Swap first, then pay in ' + invoice.tokenSymbol + '.');
   const amountRaw = BigInt(invoice.amountRaw);
+  if (amountRaw <= 0n || parseUnits(invoice.amount, token.decimals) !== amountRaw) throw new Error('Invoice amount mismatch.');
+  const publicClient = getPublicClient();
+  if (!expected) throw new Error('Open a wallet before paying.');
+  const available = await publicClient.readContract({
+    address: token.contractAddress, abi: ERC20_ABI, functionName: 'balanceOf', args: [expected],
+  });
+  if (available < amountRaw) throw new Error('Insufficient ' + token.symbol + ' balance on Arc.');
+  const pk = await loadPrivateKey(expected);
+  const walletClient = createArcWalletClient(pk);
+  const account = walletClient.account!;
 
   let txHash = '';
   let blockTimestamp: number | undefined;
@@ -888,13 +895,8 @@ export async function payMerchantInvoice(
     payerAddress: backendInvoice?.payerAddress ?? account.address,
     payerTokenSymbol,
     txHash,
-    swapTxHash,
     settleMode: mode,
     blockTimestamp: backendInvoice?.blockTimestamp ?? blockTimestamp,
-    fxRate: fxQuote?.rate,
-    fxQuoteSource: fxQuote?.source,
-    feeAmount: fxQuote ? fxQuote.fee.toFixed(6) : invoice.feeAmount,
-    feeBps: fxQuote?.feeBps ?? invoice.feeBps,
     updatedAt: Date.now(),
   });
 
@@ -930,8 +932,8 @@ export async function payMerchantInvoice(
     note: syncedPaidInvoice.note,
     paymentIntentId: paidIntent?.id ?? paidIntentId,
     invoiceId: syncedPaidInvoice.id,
-    metadata: { payerTokenSymbol, swapTxHash },
-  });
+    metadata: { payerTokenSymbol },
+  }, scope);
 
   await patchBackendInvoice(syncedPaidInvoice.id, {
     status: syncedPaidInvoice.status,
@@ -947,7 +949,7 @@ export async function payMerchantInvoice(
     feeBps: syncedPaidInvoice.feeBps,
   });
 
-  safeNotify(notifyInvoicePaid(syncedPaidInvoice.id, txHash));
+  safeNotify(notifyInvoicePaid(syncedPaidInvoice.id, txHash, scope));
   safeNotify(recordPassportEvent(account.address, {
     id: `merchant_invoice_paid_${syncedPaidInvoice.id}_${txHash}`,
     type: 'merchant_invoice_paid',
@@ -960,7 +962,6 @@ export async function payMerchantInvoice(
     txHash,
     mode,
     invoice: syncedPaidInvoice,
-    fxQuote,
   };
 }
 

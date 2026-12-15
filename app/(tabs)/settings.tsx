@@ -1,10 +1,11 @@
 ﻿// app/(tabs)/settings.tsx - v1.1.0
 // Upgrades: real seed phrase reveal and receive QR route.
 
+import { TpayMark } from '@/components/brand/TpayMark';
 import React, { useEffect, useState } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity, StyleSheet,
-  Platform, Alert, Modal, ActivityIndicator,
+  Platform, Modal, ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -12,9 +13,10 @@ import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import Toast from 'react-native-toast-message';
+import Constants from 'expo-constants';
 
 import { useWalletStore } from '@/store/walletStore';
-import { useArcWallet } from '@/hooks/useArcWallet';
+import { useSensitiveScreen } from '@/hooks/useSensitiveScreen';
 import { hasAdvancedRecoveryPassphrase, loadSeedPhrase } from '@/lib/wallet';
 import { Colors, FontFamily, Layout, Spacing, Typography } from '@/constants/theme';
 import { getArcCapabilityStatus } from '@/services/capabilityService';
@@ -30,15 +32,17 @@ import { copyToClipboard } from '@/utils/copyToClipboard';
 
 // --- SettingsRow --------------------------------------------------------------
 
-function SettingsRow({ icon, iconColor = '#9090B0', label, sublabel, value, onPress, showBorder = false, destructive = false }: {
+function SettingsRow({ icon, iconColor = '#B8D5CD', label, sublabel, value, onPress, showBorder = false, destructive = false }: {
   icon: keyof typeof Ionicons.glyphMap; iconColor?: string; label: string;
-  sublabel?: string; value?: string; onPress: () => void;
+  sublabel?: string; value?: string; onPress?: () => void;
   showBorder?: boolean; destructive?: boolean;
 }) {
   return (
     <TouchableOpacity
       style={[styles.row, showBorder && styles.rowBorder]}
-      onPress={() => { Haptics.selectionAsync(); onPress(); }}
+      onPress={onPress ? () => { Haptics.selectionAsync(); onPress(); } : undefined}
+      disabled={!onPress}
+      accessibilityRole={onPress ? 'button' : 'text'}
       activeOpacity={0.65}
       hitSlop={{ top: 6, bottom: 6 }}
     >
@@ -50,7 +54,7 @@ function SettingsRow({ icon, iconColor = '#9090B0', label, sublabel, value, onPr
         {sublabel ? <Text style={styles.rowSublabel} numberOfLines={1}>{sublabel}</Text> : null}
       </View>
       {value ? <Text style={styles.rowValue}>{value}</Text> : null}
-      <Ionicons name="chevron-forward" size={15} color="#3A3A50" />
+      {onPress ? <Ionicons name="chevron-forward" size={15} color="#33665B" /> : null}
     </TouchableOpacity>
   );
 }
@@ -68,7 +72,11 @@ function SeedPhraseModal({ visible, onClose }: { visible: boolean; onClose: () =
   const [revealed, setRevealed] = useState(false);
   const [advancedRecovery, setAdvancedRecovery] = useState(false);
 
+  const privacy = useSensitiveScreen(() => { setPhrase(null); setRevealed(false); });
+
   async function handleReveal() {
+    privacy.resume();
+    const ticket = privacy.ticket();
     setLoading(true);
     setError('');
     try {
@@ -85,6 +93,7 @@ function SeedPhraseModal({ visible, onClose }: { visible: boolean; onClose: () =
         setError('No seed phrase found. This wallet may have been imported via private key.');
         return;
       }
+      if (!privacy.isCurrent(ticket)) return;
       setPhrase(seed.split(' '));
       setAdvancedRecovery(hasAdvancedRecovery);
       setRevealed(true);
@@ -96,6 +105,7 @@ function SeedPhraseModal({ visible, onClose }: { visible: boolean; onClose: () =
   }
 
   function handleClose() {
+    privacy.hide();
     setPhrase(null);
     setRevealed(false);
     setAdvancedRecovery(false);
@@ -119,11 +129,11 @@ function SeedPhraseModal({ visible, onClose }: { visible: boolean; onClose: () =
           <View style={styles.seedWarnBanner}>
             <Text style={styles.seedWarnIcon}>!</Text>
             <Text style={styles.seedWarnText}>
-              Never share your seed phrase with anyone. Anyone who has it can steal your funds permanently.
+              Keep your recovery phrase private. If your wallet uses a separate passphrase, both are needed to restore it. Never share either backup.
             </Text>
           </View>
 
-          {!revealed ? (
+          {!revealed || privacy.covered ? (
             /* Pre-reveal state */
             <View style={styles.seedRevealWrap}>
               <View style={styles.seedBlurCard}>
@@ -152,14 +162,14 @@ function SeedPhraseModal({ visible, onClose }: { visible: boolean; onClose: () =
                 hitSlop={{ top: 8, bottom: 8 }}
               >
                 <LinearGradient
-                  colors={loading ? ['#2A2A3A', '#2A2A3A'] : ['#FFB547', '#E08C00']}
+                  colors={loading ? ['#205248', '#205248'] : ['#FFB547', '#E08C00']}
                   style={styles.revealBtnGrad}
                   start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
                 >
                   {loading
-                    ? <ActivityIndicator color="#9090B0" size="small" />
+                    ? <ActivityIndicator color="#B8D5CD" size="small" />
                     : <>
-                        <Ionicons name="eye-outline" size={18} color="#0A0A0F" />
+                        <Ionicons name="eye-outline" size={18} color="#001713" />
                         <Text style={styles.revealBtnText}>Reveal Seed Phrase</Text>
                       </>}
                 </LinearGradient>
@@ -180,15 +190,15 @@ function SeedPhraseModal({ visible, onClose }: { visible: boolean; onClose: () =
               </View>
 
               <View style={styles.copyPhraseBtn}>
-                <Ionicons name="shield-checkmark-outline" size={16} color="#9090B0" />
+                <Ionicons name="shield-checkmark-outline" size={16} color="#B8D5CD" />
                 <Text style={styles.copyPhraseBtnText}>Clipboard copy is disabled. Write the phrase down offline.</Text>
               </View>
 
               {advancedRecovery && (
                 <View style={styles.advancedRecoveryNotice}>
-                  <Ionicons name="lock-closed-outline" size={16} color="#C5B8FF" />
+                  <Ionicons name="lock-closed-outline" size={16} color="#89E9D7" />
                   <Text style={styles.advancedRecoveryNoticeText}>
-                    This Advanced Wallet also requires the 3 secret recovery words you saved separately. T Pay cannot show them again.
+                    This wallet also requires its separate BIP39 passphrase. T Pay does not store or reveal that passphrase.
                   </Text>
                 </View>
               )}
@@ -215,9 +225,9 @@ function SeedPhraseModal({ visible, onClose }: { visible: boolean; onClose: () =
 export default function SettingsScreen() {
   const router = useRouter();
   const { address, hideBalance, setHideBalance } = useWalletStore();
-  const { disconnectWallet } = useArcWallet();
 
   const [showFullAddress, setShowFullAddress] = useState(false);
+  const [showTechnical, setShowTechnical] = useState(false);
   const [seedModalVisible, setSeedModalVisible] = useState(false);
   const [rpcHealth, setRpcHealth] = useState<ArcRpcHealth | null>(null);
   const [rpcChecking, setRpcChecking] = useState(false);
@@ -263,24 +273,6 @@ export default function SettingsScreen() {
     Toast.show({ type: 'success', text1: 'Currency updated', text2: 'Now showing ' + next });
   }
 
-  function handleDisconnect() {
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-    Alert.alert(
-      'Remove Wallet',
-      'This will permanently delete your wallet from this device. Make sure you have your seed phrase backed up.\n\nThis action cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Remove Wallet', style: 'destructive',
-          onPress: async () => {
-            await disconnectWallet();
-            router.replace('/(onboarding)/welcome');
-          },
-        },
-      ]
-    );
-  }
-
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
@@ -297,7 +289,7 @@ export default function SettingsScreen() {
         {/* Identity card */}
         <View style={styles.identityCard}>
           <View style={styles.avatar}>
-            <Text style={styles.avatarChar}>T</Text>
+            <TpayMark size={40} />
           </View>
           <View style={styles.identityMeta}>
             <Text style={styles.identityLabel}>My Wallet</Text>
@@ -306,25 +298,27 @@ export default function SettingsScreen() {
             </TouchableOpacity>
           </View>
           <TouchableOpacity style={styles.copyBtn} onPress={handleCopyAddress} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
-            <Ionicons name="copy-outline" size={18} color="#9090B0" />
+            <Ionicons name="copy-outline" size={18} color="#B8D5CD" />
           </TouchableOpacity>
         </View>
 
         {/* -- Wallet ---------------------------------------------------------- */}
         <SectionHeader title="Wallet" />
         <View style={styles.card}>
+          <SettingsRow icon="wallet-outline" label="My wallets" sublabel="Switch, add or remove a local wallet"
+            onPress={() => router.push('/wallets')} showBorder />
           <SettingsRow
-            icon="eye-outline" iconColor="#00D4FF" label="Hide Balance"
+            icon="eye-outline" iconColor="#6CF4D5" label="Hide Balance"
             value={hideBalance ? 'On' : 'Off'}
             onPress={() => setHideBalance(!hideBalance)} showBorder
           />
           <SettingsRow
-            icon="copy-outline" iconColor="#00D4FF" label="Copy Address"
+            icon="copy-outline" iconColor="#6CF4D5" label="Copy Address"
             sublabel={address ? `${address.slice(0, 14)}...` : undefined}
             onPress={handleCopyAddress} showBorder
           />
           <SettingsRow
-            icon="cash-outline" iconColor="#00D4FF" label="Display Currency"
+            icon="cash-outline" iconColor="#6CF4D5" label="Display Currency"
             sublabel={`Rates from ${rateSource}, updated ${rateAge}`}
             value={currency}
             onPress={cycleFiatCurrency} showBorder
@@ -332,7 +326,7 @@ export default function SettingsScreen() {
           {/* v1.1.0: navigates to /receive modal which has QR */}
           <SettingsRow
             icon="qr-code-outline" iconColor="#00E88F" label="Show QR Code"
-            sublabel="Scan to receive USDC"
+            sublabel="Share your wallet address or request an asset"
             onPress={() => router.push('/receive')}
             showBorder
           />
@@ -359,7 +353,7 @@ export default function SettingsScreen() {
           {/* v1.1.0: opens real seed phrase modal */}
           <SettingsRow
             icon="shield-checkmark-outline" iconColor="#FFB547" label="View Seed Phrase"
-            sublabel="Tap to reveal your 12 words"
+            sublabel="View your recovery phrase securely"
             onPress={() => {
               Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
               setSeedModalVisible(true);
@@ -368,7 +362,7 @@ export default function SettingsScreen() {
           />
           <SettingsRow
             icon="key-outline" iconColor="#FFB547" label="Security Backup Center"
-            sublabel="Backup checklist and private-key export"
+            sublabel="Recovery checklist and backup guidance"
             onPress={() => router.push('/security-backup' as any)}
           />
         </View>
@@ -377,7 +371,7 @@ export default function SettingsScreen() {
         <SectionHeader title="Testnet" />
         <View style={styles.card}>
           <SettingsRow
-            icon="water-outline" iconColor="#8B79FF" label="Get Testnet USDC"
+            icon="water-outline" iconColor="#89E9D7" label="Get test assets"
             sublabel="Open Circle faucet guide"
             onPress={() => router.push('/faucet')}
             showBorder
@@ -390,6 +384,11 @@ export default function SettingsScreen() {
         </View>
 
         {/* -- Network --------------------------------------------------------- */}
+        <SectionHeader title="Support" />
+        <View style={styles.card}>
+          <SettingsRow icon="options-outline" label="Technical details" sublabel="Network diagnostics and developer tools" value={showTechnical ? 'Hide' : 'Show'} onPress={() => setShowTechnical((value) => !value)} />
+        </View>
+        {showTechnical ? <>
         <SectionHeader title="Arc Readiness" />
         <View style={styles.card}>
           {arcCapabilities.map((capability, index) => (
@@ -400,7 +399,6 @@ export default function SettingsScreen() {
               label={capability.label}
               sublabel={capability.description}
               value={capability.status}
-              onPress={() => {}}
               showBorder={index < arcCapabilities.length - 1}
             />
           ))}
@@ -408,8 +406,8 @@ export default function SettingsScreen() {
         <SectionHeader title="Network" />
         <View style={styles.card}>
           <SettingsRow
-            icon="globe-outline" iconColor="#9090B0" label="Network"
-            value="Arc Testnet" onPress={() => {}} showBorder
+            icon="globe-outline" iconColor="#B8D5CD" label="Network"
+            value="Arc Testnet" showBorder
           />
           <SettingsRow
             icon={rpcChecking ? 'sync-outline' : 'pulse-outline'} iconColor={rpcHealth?.status === 'offline' ? '#FF4D6A' : '#00E88F'} label="RPC Health Check"
@@ -419,63 +417,47 @@ export default function SettingsScreen() {
             showBorder
           />
           <SettingsRow
-            icon="server-outline" iconColor="#9090B0" label="RPC Endpoint"
-            sublabel="Default Arc node" onPress={() => {}} showBorder
+            icon="server-outline" iconColor="#B8D5CD" label="RPC Endpoint"
+            sublabel="Default Arc node" showBorder
           />
           <SettingsRow
             icon="lock-closed-outline" iconColor="#FFB547" label="Certificate Pinning"
             sublabel={pinningStatus.mode === 'blocked' ? 'Required but native module is not active' : pinningStatus.mode === 'enforced' ? 'Native pinning enforced' : 'HTTPS-only in Expo runtime'}
             value={pinningStatus.mode}
-            onPress={() => {}} showBorder
+            showBorder
           />
           <SettingsRow
-            icon="bug-outline" iconColor="#8B79FF" label="Developer Debug"
+            icon="bug-outline" iconColor="#89E9D7" label="Developer Debug"
             sublabel="Inspect testnet state, cache, RPC and payment records"
             onPress={() => router.push('/developer-debug' as any)} showBorder
           />
           <SettingsRow
-            icon="copy-outline" iconColor="#8B79FF" label="Copy Debug Info"
+            icon="copy-outline" iconColor="#89E9D7" label="Copy Debug Info"
             sublabel="Safe support snapshot, no secret keys"
             onPress={handleCopyDebugInfo}
           />
         </View>
+        </> : null}
 
         {/* -- About ----------------------------------------------------------- */}
         <SectionHeader title="Operations" />
         <View style={styles.card}>
           <SettingsRow
-            icon="notifications-outline" iconColor="#00D4FF" label="Notifications Center"
+            icon="notifications-outline" iconColor="#6CF4D5" label="Notifications Center"
             sublabel="Payment, bridge, invoice and security events"
             onPress={() => router.push('/notifications' as any)} showBorder
           />
-          <SettingsRow
+          {showTechnical ? <SettingsRow
             icon="sparkles-outline" iconColor="#FFB547" label="Gas Sponsorship Readiness"
             sublabel="Smart wallet and paymaster configuration"
             onPress={() => router.push('/gas-sponsorship' as any)}
-          />
+          /> : null}
         </View>
         <SectionHeader title="About" />
         <View style={styles.card}>
           <SettingsRow
-            icon="information-circle-outline" iconColor="#9090B0"
-            label="Version" value="1.1.0" onPress={() => {}} showBorder
-          />
-          <SettingsRow
-            icon="document-text-outline" iconColor="#9090B0"
-            label="Terms of Service" onPress={() => {}} showBorder
-          />
-          <SettingsRow
-            icon="lock-closed-outline" iconColor="#9090B0"
-            label="Privacy Policy" onPress={() => {}}
-          />
-        </View>
-
-        {/* -- Danger zone ----------------------------------------------------- */}
-        <SectionHeader title="Danger Zone" />
-        <View style={styles.card}>
-          <SettingsRow
-            icon="trash-outline" label="Remove Wallet from Device"
-            onPress={handleDisconnect} destructive
+            icon="information-circle-outline" iconColor="#B8D5CD"
+            label="Version" value={Constants.expoConfig?.version ?? 'Development'}
           />
         </View>
 
@@ -499,43 +481,42 @@ export default function SettingsScreen() {
 // --- Styles -------------------------------------------------------------------
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0A0A0F' },
+  container: { flex: 1, backgroundColor: '#001713' },
   scroll:    { width: '100%', maxWidth: 480, alignSelf: 'center', paddingHorizontal: Layout.screenPadding, paddingTop: 8 },
 
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 12, marginBottom: 12 },
-  headerTitle: { flex: 1, color: '#F0F0FF', ...Typography.sectionTitle },
-  versionBadge: { backgroundColor: 'rgba(0,212,255,0.1)', borderWidth: 1, borderColor: 'rgba(0,212,255,0.2)', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3 },
-  versionText: { fontFamily: FontFamily.mono, fontSize: 11, color: '#00D4FF' },
+  headerTitle: { flex: 1, color: '#F7FFFC', ...Typography.sectionTitle },
+  versionBadge: { backgroundColor: 'rgba(108,244,213,0.1)', borderWidth: 1, borderColor: 'rgba(108,244,213,0.2)', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3 },
+  versionText: { fontFamily: FontFamily.mono, fontSize: 11, color: '#6CF4D5' },
 
-  identityCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#12121A', borderWidth: 1, borderColor: '#2A2A3A', borderRadius: 18, padding: 16, marginBottom: 24, gap: 12 },
-  avatar: { width: 48, height: 48, borderRadius: 14, backgroundColor: 'rgba(0,212,255,0.12)', borderWidth: 1, borderColor: 'rgba(0,212,255,0.2)', alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
-  avatarChar:      { fontSize: 22, color: '#00D4FF' },
+  identityCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#042922', borderWidth: 1, borderColor: '#205248', borderRadius: 18, padding: 16, marginBottom: 24, gap: 12 },
+  avatar: { width: 48, height: 48, borderRadius: 14, backgroundColor: 'rgba(108,244,213,0.12)', borderWidth: 1, borderColor: 'rgba(108,244,213,0.2)', alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   identityMeta:    { flex: 1, gap: 3 },
-  identityLabel:   { color: '#F0F0FF', ...Typography.cardTitle },
-  identityAddress: { fontFamily: FontFamily.mono, fontSize: 11, color: '#9090B0' },
-  copyBtn: { width: 40, height: 40, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.04)', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#2A2A3A' },
+  identityLabel:   { color: '#F7FFFC', ...Typography.cardTitle },
+  identityAddress: { fontFamily: FontFamily.mono, fontSize: 11, color: '#B8D5CD' },
+  copyBtn: { width: 40, height: 40, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.04)', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#205248' },
 
   sectionTitle: { color: '#7779B9', ...Typography.label, marginBottom: 8, paddingHorizontal: 4 },
 
-  card: { backgroundColor: '#12121A', borderRadius: 18, borderWidth: 1, borderColor: '#2A2A3A', overflow: 'hidden', marginBottom: 24 },
+  card: { backgroundColor: '#042922', borderRadius: 18, borderWidth: 1, borderColor: '#205248', overflow: 'hidden', marginBottom: 24 },
   keyWarningCard: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 14, borderRadius: 16, backgroundColor: 'rgba(255,181,71,0.1)', borderWidth: 1, borderColor: 'rgba(255,181,71,0.28)', marginBottom: 14 },
   keyWarningTitle: { color: '#FFB547', ...Typography.cardTitle, fontSize: 13 },
   keyWarningText: { color: '#FFD080', fontSize: 12, lineHeight: 17, marginTop: 2 },
-  keyWarningAction: { fontWeight: '700', color: '#00D4FF', fontSize: 12 },
+  keyWarningAction: { fontWeight: '700', color: '#6CF4D5', fontSize: 12 },
 
   row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 16, gap: 12 },
-  rowBorder: { borderBottomWidth: 1, borderBottomColor: '#1E1E2A' },
+  rowBorder: { borderBottomWidth: 1, borderBottomColor: '#0C382F' },
   rowIcon: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   rowMeta: { flex: 1, gap: 2 },
-  rowLabel: { color: '#F0F0FF', ...Typography.cardTitle, fontSize: 14 },
+  rowLabel: { color: '#F7FFFC', ...Typography.cardTitle, fontSize: 14 },
   rowLabelDestructive: { color: '#FF4D6A' },
-  rowSublabel: { color: '#9090B0', ...Typography.bodySmall },
-  rowValue: { color: '#9090B0', fontFamily: FontFamily.bodyMedium, fontSize: 13, marginRight: 4 },
+  rowSublabel: { color: '#B8D5CD', ...Typography.bodySmall },
+  rowValue: { color: '#B8D5CD', fontFamily: FontFamily.bodyMedium, fontSize: 13, marginRight: 4 },
 
-  disclaimer: { fontSize: 12, color: '#3A3A50', textAlign: 'center', lineHeight: 18, paddingHorizontal: 8, marginBottom: 8 },
+  disclaimer: { fontSize: 12, color: '#33665B', textAlign: 'center', lineHeight: 18, paddingHorizontal: 8, marginBottom: 8 },
 
   // -- Seed Phrase Modal ------------------------------------------------------
-  modalSafe:      { flex: 1, backgroundColor: '#0A0A0F' },
+  modalSafe:      { flex: 1, backgroundColor: '#001713' },
   modalHeader:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: Spacing.md, paddingVertical: Spacing.sm, borderBottomWidth: 1, borderBottomColor: Colors.border },
   modalTitle:     { color: Colors.text1, ...Typography.sectionTitle },
   modalCloseBtn:  { padding: 8 },
@@ -546,30 +527,30 @@ const styles = StyleSheet.create({
   seedWarnText:   { flex: 1, fontSize: 13, color: '#FFD080', lineHeight: 20 },
 
   seedRevealWrap:  { alignItems: 'center', gap: 20 },
-  seedBlurCard:    { width: '100%', backgroundColor: '#12121A', borderRadius: 16, borderWidth: 1, borderColor: '#2A2A3A', padding: 16, overflow: 'hidden' },
+  seedBlurCard:    { width: '100%', backgroundColor: '#042922', borderRadius: 16, borderWidth: 1, borderColor: '#205248', padding: 16, overflow: 'hidden' },
   seedBlurGrid:    { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  seedBlurChip:    { flexDirection: 'row', alignItems: 'center', backgroundColor: '#1A1A26', borderWidth: 1, borderColor: '#2A2A3A', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8, width: '30%', gap: 6 },
-  seedBlurNum:     { fontFamily: FontFamily.mono, fontSize: 10, color: '#3A3A50', minWidth: 14 },
-  seedBlurWord:    { fontSize: 13, color: '#3A3A50' },
+  seedBlurChip:    { flexDirection: 'row', alignItems: 'center', backgroundColor: '#0C382F', borderWidth: 1, borderColor: '#205248', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8, width: '30%', gap: 6 },
+  seedBlurNum:     { fontFamily: FontFamily.mono, fontSize: 10, color: '#33665B', minWidth: 14 },
+  seedBlurWord:    { fontSize: 13, color: '#33665B' },
 
   seedError:     { flexDirection: 'row', alignItems: 'flex-start', gap: 8, backgroundColor: Colors.errorBg, borderWidth: 1, borderColor: Colors.error, borderRadius: 10, padding: 12, width: '100%' },
   seedErrorText: { flex: 1, fontSize: 13, color: Colors.error, lineHeight: 19 },
 
   revealBtn:       { width: '100%', borderRadius: 16, overflow: 'hidden' },
   revealBtnGrad:   { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 18 },
-  revealBtnText:   { fontWeight: '700', fontSize: 16, color: '#0A0A0F' },
+  revealBtnText:   { fontWeight: '700', fontSize: 16, color: '#001713' },
   revealHint:      { fontSize: 12, color: '#5050A0', textAlign: 'center' },
 
   seedRevealedWrap: { gap: 16 },
   seedGrid:         { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  seedChip: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#1A1A26', borderWidth: 1, borderColor: 'rgba(0,212,255,0.2)', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, width: '30%', gap: 6 },
+  seedChip: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#0C382F', borderWidth: 1, borderColor: 'rgba(108,244,213,0.2)', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, width: '30%', gap: 6 },
   seedChipNum:  { fontFamily: FontFamily.mono, fontSize: 10, color: '#5050A0', minWidth: 14 },
-  seedChipWord: { fontWeight: '700', fontSize: 13, color: '#F0F0FF' },
+  seedChipWord: { fontWeight: '700', fontSize: 13, color: '#F7FFFC' },
 
-  copyPhraseBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 14, borderWidth: 1, borderColor: '#2A2A3A', borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.03)' },
-  copyPhraseBtnText: { fontWeight: '500', fontSize: 14, color: '#9090B0' },
-  advancedRecoveryNotice: { flexDirection: 'row', alignItems: 'flex-start', gap: 9, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(168,148,255,0.3)', backgroundColor: 'rgba(95,77,164,0.12)' },
-  advancedRecoveryNoticeText: { flex: 1, fontFamily: FontFamily.body, fontSize: 12, color: '#D3CAFF', lineHeight: 18 },
+  copyPhraseBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 14, borderWidth: 1, borderColor: '#205248', borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.03)' },
+  copyPhraseBtnText: { fontWeight: '500', fontSize: 14, color: '#B8D5CD' },
+  advancedRecoveryNotice: { flexDirection: 'row', alignItems: 'flex-start', gap: 9, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(108,244,213,0.3)', backgroundColor: 'rgba(108,244,213,0.12)' },
+  advancedRecoveryNoticeText: { flex: 1, fontFamily: FontFamily.body, fontSize: 12, color: '#89E9D7', lineHeight: 18 },
 
   hideAgainBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10 },
   hideAgainText:{ fontSize: 13, color: '#5050A0' },

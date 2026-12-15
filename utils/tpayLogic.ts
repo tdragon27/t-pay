@@ -1,3 +1,5 @@
+import { transactionStatusRank } from './transactionHistory';
+
 export type PaymentIntentStatus =
   | 'draft'
   | 'awaiting_user_confirmation'
@@ -122,15 +124,6 @@ export function normalizePaymentAmount(amount: string | number) {
   return fraction ? `${whole}.${fraction}` : whole;
 }
 
-function statusRank(status?: string) {
-  if (status === 'confirmed' || status === 'success' || status === 'paid') return 6;
-  if (status === 'pending') return 5;
-  if (status === 'submitted') return 4;
-  if (status === 'submitting') return 3;
-  if (status === 'awaiting_user_confirmation') return 2;
-  if (status === 'failed' || status === 'expired' || status === 'cancelled') return 1;
-  return 0;
-}
 
 export function dedupeByActivityKey<T extends { id: string; txHash?: string | null; timestamp: number; status?: string }>(rows: T[]) {
   const map = new Map<string, T>();
@@ -142,8 +135,8 @@ export function dedupeByActivityKey<T extends { id: string; txHash?: string | nu
       continue;
     }
 
-    const rank = statusRank(row.status);
-    const previousRank = statusRank(previous.status);
+    const rank = transactionStatusRank(row.status);
+    const previousRank = transactionStatusRank(previous.status);
     if (rank > previousRank || (rank === previousRank && row.timestamp >= previous.timestamp)) {
       map.set(key, row);
     }

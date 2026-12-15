@@ -33,7 +33,7 @@ function compactError(error: unknown) {
 export async function checkArcRpcHealth(timeoutMs = 6_500): Promise<ArcRpcHealth> {
   const checkedAt = Date.now();
   const startedAt = Date.now();
-  const rpcUrl = process.env.EXPO_PUBLIC_ARC_RPC_URL ?? ARC_TESTNET_DEFAULTS.RPC_URL;
+  const rpcUrl = arcTestnet.rpcUrls.default.http[0];
   const explorerUrl = process.env.EXPO_PUBLIC_ARC_EXPLORER ?? ARC_TESTNET_DEFAULTS.EXPLORER_URL;
 
   try {

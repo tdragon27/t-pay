@@ -1,3 +1,4 @@
+import { walletScope } from '@/utils/walletScope';
 import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -64,6 +65,8 @@ export default function UniversalPayScreen() {
   const router = useRouter();
   const { isOffline } = useNetworkStatus();
   const { address, tokenBalances } = useWalletStore();
+  const scope = walletScope();
+  const [reviewedSender, setReviewedSender] = useState<typeof address>(null);
   const { refetch } = useBalance();
   const unified = useMultiChainBalance(address);
   const { sendToken, status: directStatus } = useSend();
@@ -135,7 +138,7 @@ export default function UniversalPayScreen() {
         route: input.route,
         paymentIntentId: input.intentId,
       },
-    });
+    }, scope);
     await updatePaymentIntent(input.intentId, { status: 'pending', txHash: input.hash });
     await recordActivity({
       id: `intent_${input.intentId}`,
@@ -152,11 +155,11 @@ export default function UniversalPayScreen() {
       note: publicMemo.trim() || undefined,
       paymentIntentId: input.intentId,
       metadata: { paymentRoute: input.route, memoReference: reference.trim() || undefined },
-    });
+    }, scope);
   }
 
   async function recordConfirmed(intentId: string, hash: Hex, route: string) {
-    await markPendingTx(hash, 'confirmed');
+    await markPendingTx(hash, 'confirmed', scope);
     await updatePaymentIntent(intentId, { status: 'confirmed', txHash: hash, paidAt: Date.now() });
     await recordActivity({
       id: `intent_${intentId}`,
@@ -173,7 +176,7 @@ export default function UniversalPayScreen() {
       note: publicMemo.trim() || undefined,
       paymentIntentId: intentId,
       metadata: { paymentRoute: route, eventVerified: route === 'memo' },
-    });
+    }, scope);
     void recordNotification({
       type: 'payment',
       title: 'Payment confirmed',
@@ -181,7 +184,7 @@ export default function UniversalPayScreen() {
       route: '/history',
       data: { txHash: hash },
       silent: true,
-    });
+    }, scope);
   }
 
   async function executeManagedRoute(route: 'memo' | 'unified_balance') {
@@ -205,6 +208,7 @@ export default function UniversalPayScreen() {
 
       if (route === 'memo') {
         const result = await submitArcMemoTransfer({
+          expectedSender: address,
           recipient,
           amount,
           tokenSymbol: selectedToken,
@@ -221,7 +225,7 @@ export default function UniversalPayScreen() {
       } else {
         const unlocked = await ensureCriticalAuth();
         if (!unlocked) throw new Error('Unlock T Pay before continuing.');
-        const privateKey = await loadPrivateKey();
+        const privateKey = await loadPrivateKey(address);
         if (!privateKey) throw new Error('Wallet not found.');
         const hash = await spendUnifiedUsdcWithAppKit({
           privateKey,
@@ -254,6 +258,11 @@ export default function UniversalPayScreen() {
   }
 
   async function confirmPayment() {
+    if (!address || reviewedSender !== address) {
+      setError('Wallet changed. Review the payment again.');
+      setStep('edit');
+      return;
+    }
     if (!formReady || !plan.canSubmit || busy) return;
     setBusy(true);
     setError(null);
@@ -424,7 +433,7 @@ export default function UniversalPayScreen() {
                 <TouchableOpacity
                   style={[styles.primaryButton, (!formReady || !plan.canSubmit) && styles.buttonDisabled]}
                   disabled={!formReady || !plan.canSubmit}
-                  onPress={() => { setError(null); setStep('review'); }}
+                  onPress={() => { setError(null); setReviewedSender(address); setStep('review'); }}
                 >
                   <Text style={styles.primaryButtonText}>Review payment</Text>
                 </TouchableOpacity>
@@ -435,6 +444,7 @@ export default function UniversalPayScreen() {
               <Text style={styles.reviewEyebrow}>You pay</Text>
               <Text style={styles.reviewAmount}>{amount} {selectedToken}</Text>
               <View style={styles.reviewDivider} />
+              <View style={styles.reviewRow}><Text style={styles.reviewLabel}>From</Text><Text style={styles.reviewValue}>{address ? shortenAddress(address, 6) : 'No wallet'}</Text></View>
               <View style={styles.reviewRow}><Text style={styles.reviewLabel}>To</Text><Text style={styles.reviewValue}>{shortenAddress(recipient, 7)}</Text></View>
               <View style={styles.reviewRow}><Text style={styles.reviewLabel}>Route</Text><Text style={styles.reviewValue}>{plan.title}</Text></View>
               <View style={styles.reviewRow}><Text style={styles.reviewLabel}>Network</Text><Text style={styles.reviewValue}>Arc Testnet</Text></View>
@@ -480,7 +490,7 @@ const styles = StyleSheet.create({
   memoTitle: { color: Colors.text1, fontSize: FontSize.md, fontWeight: '600' },
   memoDetail: { color: Colors.text3, fontSize: FontSize.xs, lineHeight: 17, marginTop: 5 },
   memoFields: { gap: 14, marginTop: 16 },
-  routeCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: Radius.lg, backgroundColor: '#0D171E', borderWidth: 1, borderColor: 'rgba(53,213,244,0.12)' },
+  routeCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: Radius.lg, backgroundColor: '#042922', borderWidth: 1, borderColor: 'rgba(108,244,213,0.12)' },
   routeIcon: { width: 38, height: 38, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primaryGlow },
   routeCopy: { flex: 1 },
   routeTitle: { color: Colors.text1, fontSize: FontSize.sm, fontWeight: '600' },

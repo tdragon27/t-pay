@@ -1,392 +1,121 @@
-﻿// app/(onboarding)/import-wallet.tsx
-// -----------------------------------------------------------------------------
-// Import an existing wallet via BIP-39 recovery phrase or raw private key.
-// -----------------------------------------------------------------------------
-
-import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,  KeyboardAvoidingView,
-  Platform,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
-import { safeBack } from '@/utils/navigation';
-import { Ionicons } from '@expo/vector-icons';
+import React, { useEffect, useRef, useState } from 'react';
+import { Text, View } from 'react-native';
+import { useNavigation, useRouter } from 'expo-router';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
-import { Card } from '@/components/ui/Card';
-import {
-  deriveFromMnemonic,
-  hasValidAdvancedSecretWords,
-  importFromPrivateKey,
-  loadPrivateKey,
-  normalizeAdvancedSecretWords,
-  saveWalletSecurely,
-  validateMnemonic,
-} from '@/lib/wallet';
-import { saveAddress, markOnboardingComplete } from '@/utils/storage';
-import { useWalletStore } from '@/store/walletStore';
-import { Colors, FontFamily, FontSize, Layout, Spacing, Radius, Typography } from '@/constants/theme';
+import { BrowserWalletNotice, RecoveryNotice, RecoveryScreen, SecretInput, recoveryStyles as s } from '@/components/wallet/RecoveryUI';
+import { DERIVATION_PATH } from '@/constants/chains';
+import { useSensitiveScreen } from '@/hooks/useSensitiveScreen';
+import { deriveFromMnemonic, hasValidAdvancedSecretWords, importFromPrivateKey, loadRecoveryMetadata, normalizeAdvancedSecretWords, saveWalletSecurely, validateMnemonic, WalletSaveUnverifiedError, type WalletInfo } from '@/lib/wallet';
+import { matchesExpectedAddress } from '@/utils/recoveryProof';
+import { safeBack } from '@/utils/navigation';
+import { markOnboardingComplete, saveAddress } from '@/utils/storage';
 
-type Mode = 'seed' | 'privatekey';
-
+type PassphraseMode = 'none' | 'tpay' | 'custom';
 export default function ImportWalletScreen() {
   const router = useRouter();
-  const { setAddress } = useWalletStore();
-
-  const [mode, setMode] = useState<Mode>('seed');
+  const navigation = useNavigation();
+  const [mode, setMode] = useState<'phrase' | 'private-key'>('phrase');
+  const [passphraseMode, setPassphraseMode] = useState<PassphraseMode>('none');
   const [input, setInput] = useState('');
-  const [secretWords, setSecretWords] = useState('');
-  const [usesAdvancedRecovery, setUsesAdvancedRecovery] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [showInput, setShowInput] = useState(false);
-  const [showSecretWords, setShowSecretWords] = useState(false);
+  const [passphrase, setPassphrase] = useState('');
+  const [step, setStep] = useState<'input' | 'review'>('input');
+  const preview = useRef<WalletInfo | null>(null);
+  const [previewAddress, setPreviewAddress] = useState('');
+  const [previousAddress, setPreviousAddress] = useState<string | null>(null);
+  const [expectedAddress, setExpectedAddress] = useState('');
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const pendingCommit = useRef(false);
+  const [saveUnverified, setSaveUnverified] = useState(false);
   const [error, setError] = useState('');
-
-  const handleImport = async () => {
+  const privacy = useSensitiveScreen(() => {
+    setInput(''); setPassphrase('');
+    if (!pendingCommit.current) { preview.current = null; setStep('input'); setPreviewAddress(''); }
+  });
+  useEffect(() => () => { preview.current = null; }, []);
+  useEffect(() => navigation.addListener('beforeRemove', (event: any) => { if (busyRef.current || pendingCommit.current) event.preventDefault(); }), [navigation]);
+  function edit() {
+    if (busyRef.current || pendingCommit.current) return;
+    setInput(''); setPassphrase(''); preview.current = null; setStep('input'); setError('');
+  }
+  async function prepare() {
+    if (busyRef.current) return;
     setError('');
-    const trimmed = input.trim();
-    if (!trimmed) {
-      setError('Please enter your seed phrase or private key.');
-      return;
+    if (mode === 'phrase' && !validateMnemonic(input)) { setError('Invalid BIP39 phrase. Check the words, order and checksum.'); return; }
+    if (mode === 'phrase' && passphraseMode === 'tpay' && !hasValidAdvancedSecretWords(passphrase)) {
+      setError('Enter all three T Pay secret words in their original order.'); return;
     }
-
-    setLoading(true);
+    if (mode === 'phrase' && passphraseMode === 'custom' && passphrase.length === 0) { setError('Enter your BIP39 passphrase, or select No passphrase.'); return; }
+    const ticket = privacy.ticket();
+    busyRef.current = true; setBusy(true);
     try {
-      let wallet;
-      if (mode === 'seed') {
-        if (!validateMnemonic(trimmed)) {
-          setError('Invalid seed phrase. Check each word and try again.');
-          setLoading(false);
-          return;
-        }
-        if (usesAdvancedRecovery && !hasValidAdvancedSecretWords(secretWords)) {
-          setError('Enter the exact 3 secret recovery words generated for this wallet.');
-          setLoading(false);
-          return;
-        }
-        wallet = await deriveFromMnemonic(
-          trimmed,
-          usesAdvancedRecovery ? normalizeAdvancedSecretWords(secretWords) : '',
-        );
-      } else {
-        wallet = await importFromPrivateKey(trimmed);
-      }
-
-      await saveWalletSecurely(wallet);
-
-      // Audit step: ensure the active storage adapter returns the same address.
-      const storedPk = await loadPrivateKey();
-      if (!storedPk) {
-        throw new Error('Saved private key could not be verified.');
-      }
-      const restored = await importFromPrivateKey(storedPk);
-      if (restored.address.toLowerCase() !== wallet.address.toLowerCase()) {
-        throw new Error('Wallet verification failed after save. Please retry.');
-      }
-
-      await saveAddress(wallet.address);
-      await markOnboardingComplete();
-      setAddress(wallet.address);
-
-        // Clear sensitive input immediately
-        setInput('');
-        setSecretWords('');
-
+      const candidate = mode === 'private-key' ? await importFromPrivateKey(input) : await deriveFromMnemonic(input,
+        passphraseMode === 'none' ? '' : passphraseMode === 'tpay' ? normalizeAdvancedSecretWords(passphrase) : passphrase);
+      const current = await loadRecoveryMetadata();
+      if (!privacy.isCurrent(ticket)) return;
+      preview.current = candidate;
+      setPreviewAddress(candidate.address); setPreviousAddress(current?.address ?? null);
+      setInput(''); setPassphrase(''); setStep('review');
+    } catch {
+      if (privacy.isCurrent(ticket)) setError('Could not preview this wallet. Check your recovery details. If wallet storage is unavailable, do not replace the existing wallet.');
+    } finally { busyRef.current = false; setBusy(false); }
+  }
+  const addressMismatch = Boolean(expectedAddress.trim() && !matchesExpectedAddress(previewAddress, expectedAddress));
+  async function confirm() {
+    const candidate = preview.current;
+    if (busyRef.current || !candidate || addressMismatch) return;
+    busyRef.current = true; setBusy(true); setError('');
+    pendingCommit.current = true;
+    try {
+      await saveWalletSecurely(candidate, { expectedCurrentAddress: previousAddress });
+      pendingCommit.current = false; setSaveUnverified(false);
+      try { await saveAddress(candidate.address); await markOnboardingComplete(); } catch { /* Public cache is rebuilt from the secure record on boot. */ }
+      preview.current = null; setInput(''); setPassphrase('');
+      busyRef.current = false;
       router.replace('/(tabs)/home');
-    } catch (e: any) {
-      setError(e.message ?? 'Import failed. Please check your input.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <SafeAreaView style={styles.safe}>
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        {/* Header */}
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => safeBack(router)} style={styles.backBtn}>
-            <Ionicons name="arrow-back" size={24} color={Colors.text1} />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Import Wallet</Text>
-          <View style={{ width: 40 }} />
-        </View>
-
-        <ScrollView
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-        >
-          {/* Mode toggle */}
-          <View style={styles.modeToggle}>
-            {(['seed', 'privatekey'] as Mode[]).map((m) => (
-              <TouchableOpacity
-                key={m}
-                style={[styles.modeBtn, mode === m && styles.modeBtnActive]}
-                onPress={() => {
-                  setMode(m);
-                  setInput('');
-                  setSecretWords('');
-                  setUsesAdvancedRecovery(false);
-                  setError('');
-                }}
-                activeOpacity={0.8}
-              >
-                <Text style={[styles.modeBtnText, mode === m && styles.modeBtnTextActive]}>
-                  {m === 'seed' ? 'Seed Phrase' : 'Private Key'}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-
-          {/* Description */}
-          <Card style={styles.infoCard}>
-            <Ionicons
-              name={mode === 'seed' ? 'list-outline' : 'key-outline'}
-              size={20}
-              color={Colors.primary}
-            />
-            <Text style={styles.infoText}>
-              {mode === 'seed'
-                ? 'Enter your 12 or 24-word BIP-39 recovery phrase, separated by spaces.'
-                : 'Enter your 64-character hex private key (with or without 0x prefix).'}
-            </Text>
-          </Card>
-
-          {Platform.OS === 'web' && (
-            <View style={styles.browserNotice}>
-              <Ionicons name="desktop-outline" size={18} color={Colors.primary} />
-              <Text style={styles.browserNoticeText}>
-                Browser preview keeps this wallet only until the tab reloads or closes. Use the mobile app for persistent secure storage.
-              </Text>
-            </View>
-          )}
-
-          {/* Input */}
-          <Input
-            label={mode === 'seed' ? 'Seed Phrase' : 'Private Key'}
-            value={input}
-            onChangeText={(t) => { setInput(t); setError(''); }}
-            placeholder={
-              mode === 'seed'
-                ? 'word1 word2 word3 ...'
-                : '0x or 64 hex characters'
-            }
-            multiline={mode === 'seed'}
-            numberOfLines={mode === 'seed' ? 4 : 1}
-            secureTextEntry={!showInput}
-            autoCapitalize="none"
-            autoCorrect={false}
-            spellCheck={false}
-            error={error}
-            style={mode === 'seed' && styles.seedInput}
-            rightIcon={
-              <TouchableOpacity onPress={() => setShowInput((s) => !s)}>
-                <Ionicons
-                  name={showInput ? 'eye-off-outline' : 'eye-outline'}
-                  size={20}
-                  color={Colors.text2}
-                />
-              </TouchableOpacity>
-            }
-          />
-
-          {mode === 'seed' && (
-            <View style={styles.advancedRecoveryWrap}>
-              <TouchableOpacity
-                style={styles.advancedRecoveryToggle}
-                onPress={() => {
-                  setUsesAdvancedRecovery((current) => !current);
-                  setSecretWords('');
-                  setError('');
-                }}
-                activeOpacity={0.8}
-              >
-                <View style={styles.advancedRecoveryIcon}>
-                  <Ionicons name="lock-closed-outline" size={18} color="#A894FF" />
-                </View>
-                <View style={styles.advancedRecoveryCopy}>
-                  <Text style={styles.advancedRecoveryTitle}>This is an Advanced Wallet</Text>
-                  <Text style={styles.advancedRecoverySub}>Restore with the 3 separate secret words.</Text>
-                </View>
-                <View style={[styles.toggleBox, usesAdvancedRecovery && styles.toggleBoxOn]}>
-                  {usesAdvancedRecovery && <Ionicons name="checkmark" size={15} color="#0A0A0F" />}
-                </View>
-              </TouchableOpacity>
-
-              {usesAdvancedRecovery && (
-                <Input
-                  label="3 Secret Recovery Words"
-                  value={secretWords}
-                  onChangeText={(text) => { setSecretWords(text); setError(''); }}
-                  placeholder="word1 word2 word3"
-                  secureTextEntry={!showSecretWords}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  spellCheck={false}
-                  rightIcon={
-                    <TouchableOpacity onPress={() => setShowSecretWords((current) => !current)}>
-                      <Ionicons
-                        name={showSecretWords ? 'eye-off-outline' : 'eye-outline'}
-                        size={20}
-                        color={Colors.text2}
-                      />
-                    </TouchableOpacity>
-                  }
-                />
-              )}
-            </View>
-          )}
-
-          {/* Security warning */}
-          <View style={styles.warnRow}>
-            <Ionicons name="shield-outline" size={16} color={Colors.text3} />
-            <Text style={styles.warnText}>
-              {Platform.OS === 'web'
-                ? 'Your key stays in this browser tab and is not written to local storage.'
-                : "Your key never leaves this device. It's stored in encrypted device storage."}
-            </Text>
-          </View>
-
-          <Button
-            label="Import Wallet"
-            loading={loading}
-            disabled={!input.trim() || (mode === 'seed' && usesAdvancedRecovery && !secretWords.trim())}
-            onPress={handleImport}
-          />
-
-          <Button
-            label="Cancel"
-            variant="ghost"
-            onPress={() => safeBack(router)}
-          />
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
-  );
+    } catch (cause) {
+      pendingCommit.current = cause instanceof WalletSaveUnverifiedError || saveUnverified;
+      setSaveUnverified(pendingCommit.current);
+      setError(cause instanceof Error ? cause.message : 'Wallet save could not be verified. Stay here and retry.');
+    } finally { busyRef.current = false; setBusy(false); }
+  }
+  return <RecoveryScreen title={step === 'input' ? 'Restore your wallet' : 'Is this your address?'}
+    progress={step === 'input' ? 'Step 1 of 2' : 'Step 2 of 2 / Review before saving'}
+    onBack={() => { if (!busyRef.current && !pendingCommit.current) step === 'review' ? edit() : safeBack(router); }} busy={busy || saveUnverified} covered={privacy.covered} onResume={privacy.resume}>
+    <BrowserWalletNotice />
+    {step === 'input' ? <>
+      <Text style={s.body}>{mode === 'phrase' ? 'Enter your 12, 15, 18, 21 or 24-word BIP39 phrase. Your details stay on this device.' : 'Advanced import: enter a 64-character private key. This does not provide a recovery phrase.'}</Text>
+      <SecretInput key={`${privacy.privacyRevision}-${mode}`} label={mode === 'phrase' ? 'Recovery phrase' : 'Private key'}
+        value={input} onChangeText={(value) => { setInput(value); setError(''); }} multiline={mode === 'phrase'} editable={!busy} />
+      {mode === 'phrase' && <View style={s.card}>
+        <Text style={s.heading}>Passphrase</Text>
+        <Text style={s.body}>Use the same option as when this wallet was created.</Text>
+        {(['none', 'tpay', 'custom'] as const).map((option) => <Button key={option} variant={option === passphraseMode ? 'primary' : 'secondary'}
+          label={option === 'none' ? 'No passphrase' : option === 'tpay' ? 'T Pay: 3 secret words' : 'Other BIP39 passphrase'} disabled={busy}
+          accessibilityState={{ selected: option === passphraseMode }} onPress={() => { setPassphraseMode(option); setPassphrase(''); setError(''); }} />)}
+        {passphraseMode !== 'none' && <SecretInput key={`${privacy.privacyRevision}-${passphraseMode}`} label={passphraseMode === 'tpay' ? '3 secret words' : 'Exact BIP39 passphrase'}
+          value={passphrase} editable={!busy} onChangeText={(value) => { setPassphrase(value); setError(''); }} />}
+        {passphraseMode === 'custom' && <Text style={s.caption}>Uppercase letters and spaces matter. T Pay preserves them and applies BIP39 Unicode normalization only.</Text>}
+      </View>}
+      <Button label="Preview wallet address" onPress={prepare} loading={busy} disabled={!input.trim()} />
+      <Button variant="ghost" label={mode === 'phrase' ? 'Advanced: import private key instead' : 'Use a recovery phrase instead'} disabled={busy}
+        onPress={() => { edit(); setMode(mode === 'phrase' ? 'private-key' : 'phrase'); setPassphraseMode('none'); }} />
+    </> : <>
+      <RecoveryNotice warning>A different passphrase opens a different valid wallet. T Pay cannot detect a typo from the balance. Check the full address before saving.</RecoveryNotice>
+      <View style={s.card}>
+        <Text style={s.label}>Wallet address</Text>
+        <Text selectable style={s.address}>{previewAddress}</Text>
+        {mode === 'phrase' && <Text style={s.caption}>Derivation path: {DERIVATION_PATH}</Text>}
+        <Text style={s.body}>This preview does not send a transaction or move funds.</Text>
+      </View>
+      <Input label="Previous public address (optional)" accessibilityLabel="Previous public address (optional)" placeholder="0x..." value={expectedAddress}
+        onChangeText={setExpectedAddress} editable={!busy} autoCapitalize="none" autoCorrect={false}
+        error={addressMismatch ? 'This address does not match. Edit your recovery details before continuing.' : undefined} />
+      {previousAddress && <RecoveryNotice>This adds a wallet without replacing your current key. No assets will move.</RecoveryNotice>}
+      <Button label={saveUnverified ? 'Retry and verify this wallet' : previousAddress ? 'Add and switch wallet' : 'Confirm this wallet'} loading={busy} disabled={addressMismatch} onPress={confirm} />
+      <Button variant="ghost" label="Edit recovery details" disabled={busy || saveUnverified} onPress={edit} />
+    </>}
+    {error ? <Text accessibilityRole="alert" style={s.error}>{error}</Text> : null}
+  </RecoveryScreen>;
 }
-
-const styles = StyleSheet.create({
-  safe:        { flex: 1, backgroundColor: Colors.bg },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: Layout.screenPadding,
-    paddingVertical: Spacing.sm,
-  },
-  backBtn:      { padding: 8 },
-  headerTitle:  { ...Typography.sectionTitle, color: Colors.text1 },
-  content: {
-    width: '100%',
-    maxWidth: 480,
-    alignSelf: 'center',
-    paddingHorizontal: Layout.screenPadding,
-    paddingBottom: Spacing.xxl,
-    gap: Spacing.md,
-  },
-  modeToggle: {
-    flexDirection: 'row',
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.md,
-    padding: 4,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    marginTop: Spacing.sm,
-  },
-  modeBtn: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: Radius.sm,
-    alignItems: 'center',
-  },
-  modeBtnActive: {
-    backgroundColor: Colors.elevated,
-  },
-  modeBtnText: {
-    fontFamily: FontFamily.bodyMedium,
-    fontSize: FontSize.sm,
-    color: Colors.text2,
-  },
-  modeBtnTextActive: {
-    color: Colors.text1,
-    fontFamily: FontFamily.bodySemiBold,
-  },
-  infoCard: {
-    flexDirection: 'row',
-    gap: 10,
-    alignItems: 'flex-start',
-  },
-  infoText: {
-    color: Colors.text2,
-    flex: 1,
-    ...Typography.body,
-  },
-  browserNotice: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-    padding: 12,
-    borderRadius: Radius.md,
-    borderWidth: 1,
-    borderColor: 'rgba(0,212,255,0.24)',
-    backgroundColor: 'rgba(0,212,255,0.07)',
-  },
-  browserNoticeText: {
-    flex: 1,
-    color: Colors.text2,
-    fontFamily: FontFamily.body,
-    fontSize: FontSize.xs,
-    lineHeight: 18,
-  },
-  seedInput:  { minHeight: 100, textAlignVertical: 'top', paddingTop: 12 },
-  advancedRecoveryWrap: { gap: Spacing.sm },
-  advancedRecoveryToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 12,
-    borderRadius: Radius.md,
-    borderWidth: 1,
-    borderColor: 'rgba(168,148,255,0.3)',
-    backgroundColor: 'rgba(95,77,164,0.1)',
-  },
-  advancedRecoveryIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(168,148,255,0.14)',
-  },
-  advancedRecoveryCopy: { flex: 1, gap: 2 },
-  advancedRecoveryTitle: { fontFamily: FontFamily.bodySemiBold, fontSize: FontSize.sm, color: Colors.text1 },
-  advancedRecoverySub: { fontFamily: FontFamily.body, fontSize: FontSize.xs, color: Colors.text2, lineHeight: 17 },
-  toggleBox: {
-    width: 22,
-    height: 22,
-    borderRadius: 7,
-    borderWidth: 2,
-    borderColor: '#5F587F',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  toggleBoxOn: { backgroundColor: '#A894FF', borderColor: '#A894FF' },
-  warnRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-    paddingVertical: 4,
-  },
-  warnText: { fontSize: FontSize.xs, color: Colors.text3, flex: 1, lineHeight: 18 },
-});
-
-
-

@@ -4,6 +4,7 @@
 // status feedback, and real ERC-20 transfer execution for configured assets.
 // -----------------------------------------------------------------------------
 
+import { AssetMark } from '@/components/brand/AssetMark';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   View,
@@ -13,9 +14,6 @@ import {
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
-  TextInput,
-  Keyboard,
-  InputAccessoryView,
   ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -27,6 +25,8 @@ import * as Haptics from 'expo-haptics';
 import * as Clipboard from 'expo-clipboard';
 import Toast from 'react-native-toast-message';
 import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
+import { PaymentStatusMark } from '@/components/payment/PaymentStatusMark';
 import { Card } from '@/components/ui/Card';
 import { MotionView } from '@/components/ui/MotionView';
 import { useSend } from '@/hooks/useSend';
@@ -36,15 +36,13 @@ import { decimalInputToBigInt, getDecimalInputError, isValidAddress, sanitizeDec
 import { Colors, FontFamily, FontSize, Layout, Spacing, Radius, Typography } from '@/constants/theme';
 import {
   SUPPORTED_ARC_TESTNET_TOKENS,
-  isSupportedArcTokenSymbol,
-  resolveArcTestnetTokenMetadata,
   type SupportedArcTokenSymbol,
 } from '@/constants/tokens';
 import { loadContacts, TPayContact } from '@/services/contactService';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { safeOpenTx } from '@/utils/safeOpenUrl';
 import { recordSplitPayment } from '@/services/splitBillService';
-import { paymentRequestAmountToBaseUnits } from '@/services/paymentRequestService';
+import { linkedPaymentError, resolveLinkedPayment } from '@/utils/linkedPayment';
 import { ARC_DEFAULT_GAS_RESERVE_USDC_RAW, maxSpendableUsdcRaw } from '@/utils/arcTransfer';
 
 type Step = 'input' | 'confirm' | 'result';
@@ -83,33 +81,15 @@ export default function SendScreen() {
   const { sendToken, status, txHash, error, reset } = useSend();
   const { isOffline } = useNetworkStatus();
 
-  const hasLinkedTokenMetadata = Boolean(params.token || params.tokenAddress || params.tokenDecimals || params.chainId);
-  const linkedToken = hasLinkedTokenMetadata
-    ? resolveArcTestnetTokenMetadata({
-        symbol: params.token,
-        address: params.tokenAddress,
-        decimals: params.tokenDecimals,
-        chainId: params.chainId,
-      })
-    : null;
-  const linkedAmountBaseUnits = linkedToken && params.amount
-    ? paymentRequestAmountToBaseUnits(params.amount, linkedToken.decimals)
-    : null;
-  const hasInvalidLinkedAmount = Boolean(
-    params.amountBaseUnits && (!linkedAmountBaseUnits || linkedAmountBaseUnits !== params.amountBaseUnits),
-  );
-  const hasInvalidLinkedToken = (hasLinkedTokenMetadata && !linkedToken) || hasInvalidLinkedAmount;
-  const initialToken: SupportedArcTokenSymbol = linkedToken && !params.splitId
-    ? linkedToken.symbol
-    : isSupportedArcTokenSymbol(params.token) && !params.splitId
-      ? params.token
-      : 'USDC';
+  const { token: linkedToken, locked: paymentLocked, invalid: hasInvalidLinkedToken } = resolveLinkedPayment(params);
+  const initialToken: SupportedArcTokenSymbol = linkedToken?.symbol ?? 'USDC';
   const [selectedAsset, setSelectedAsset] = useState<SupportedArcTokenSymbol>(initialToken);
   const [assetPickerMode, setAssetPickerMode] = useState<AssetPickerMode>(
-    params.token || params.splitId ? null : 'initial',
+    params.token || paymentLocked ? null : 'initial',
   );
   const [assetQuery, setAssetQuery] = useState('');
   const [step, setStep] = useState<Step>('input');
+  const [reviewedSender, setReviewedSender] = useState<typeof address>(null);
   const [toAddress, setToAddress] = useState('');
   const [amount, setAmount] = useState('');
   const [addressError, setAddressError] = useState('');
@@ -120,18 +100,16 @@ export default function SendScreen() {
 
   const isLoading = ['signing', 'broadcasting', 'confirming'].includes(status);
   const scannedTokens = useMemo(
-    () => params.splitId ? SUPPORTED_ARC_TESTNET_TOKENS.filter((token) => token.symbol === 'USDC') : SUPPORTED_ARC_TESTNET_TOKENS,
-    [params.splitId],
+    () => paymentLocked && linkedToken ? [linkedToken] : SUPPORTED_ARC_TESTNET_TOKENS,
+    [paymentLocked, linkedToken],
   );
   const tokenOptions = useMemo(
-    () => scannedTokens.filter((token) => (tokenBalances[token.symbol]?.raw ?? 0n) > 0n),
-    [scannedTokens, tokenBalances],
+    () => scannedTokens.filter((token) => paymentLocked || (tokenBalances[token.symbol]?.raw ?? 0n) > 0n),
+    [scannedTokens, tokenBalances, paymentLocked],
   );
   const assetScanLoading = scannedTokens.some((token) => tokenBalances[token.symbol]?.isLoading)
     || scannedTokens.every((token) => tokenBalances[token.symbol]?.raw == null && !tokenBalances[token.symbol]?.error);
-  const selectedToken = tokenOptions.find((token) => token.symbol === selectedAsset)
-    ?? tokenOptions[0]
-    ?? SUPPORTED_ARC_TESTNET_TOKENS.find((token) => token.symbol === selectedAsset)
+  const selectedToken = SUPPORTED_ARC_TESTNET_TOKENS.find((token) => token.symbol === selectedAsset)
     ?? SUPPORTED_ARC_TESTNET_TOKENS[0];
   const selectedBalance = tokenBalances[selectedToken.symbol];
   const nativeUsdcBalance = tokenBalances.USDC;
@@ -161,7 +139,7 @@ export default function SendScreen() {
     if (amountInputError) return 'Check amount';
     if (selectedBalance?.isLoading) return 'Loading balance';
     if (selectedBalance?.error) return 'Balance unavailable';
-    if ((selectedBalance?.raw ?? 0n) <= 0n) return 'No balance';
+    if ((selectedBalance?.raw ?? 0n) <= 0n) return `No ${selectedAsset} balance`;
     if (amountRaw && selectedBalance?.raw != null && amountRaw > selectedBalance.raw) return 'Insufficient balance';
     if (selectedAsset === 'USDC' && amountRaw && amountRaw > maxUsdcSpendableRaw) return 'Leave USDC for fee';
     if (selectedAsset !== 'USDC' && (nativeUsdcBalance?.raw ?? 0n) < ARC_DEFAULT_GAS_RESERVE_USDC_RAW) return 'USDC needed for fee';
@@ -173,7 +151,7 @@ export default function SendScreen() {
   useEffect(() => {
     if (params.address && typeof params.address === 'string') setToAddress(params.address);
     if (params.amount && typeof params.amount === 'string') setAmount(params.amount);
-    if (linkedToken && !params.splitId) {
+    if (linkedToken) {
       setSelectedAsset(linkedToken.symbol);
       setAssetPickerMode(null);
     }
@@ -184,12 +162,12 @@ export default function SendScreen() {
   useEffect(() => { void loadContacts().then(setContacts); }, []);
 
   useEffect(() => {
-    if (tokenOptions.length === 0) return;
+    if (paymentLocked || step !== 'input' || tokenOptions.length === 0) return;
     if (!tokenOptions.some((token) => token.symbol === selectedAsset)) {
       setSelectedAsset(tokenOptions[0].symbol);
       setAmountError('');
     }
-  }, [tokenOptions, selectedAsset]);
+  }, [tokenOptions, selectedAsset, paymentLocked, step]);
 
   useEffect(() => {
     if (status !== 'confirming') {
@@ -210,6 +188,11 @@ export default function SendScreen() {
 
   const validate = useCallback(() => {
     let ok = true;
+    const linkError = linkedPaymentError(params, { symbol: selectedAsset, recipient: toAddress, amount });
+    if (linkError) {
+      setAmountError(linkError);
+      return false;
+    }
     if (isOffline) {
       setAddressError('No internet connection - sending is disabled in read-only mode');
       return false;
@@ -251,16 +234,23 @@ export default function SendScreen() {
       setAmountError('');
     }
     return ok;
-  }, [isOffline, toAddress, amountInputError, amountRaw, maxUsdcSpendableRaw, nativeUsdcBalance?.raw, selectedAsset, selectedBalance?.isLoading, selectedBalance?.error, selectedBalance?.raw, tokenOptions.length]);
+  }, [params, amount, isOffline, toAddress, amountInputError, amountRaw, maxUsdcSpendableRaw, nativeUsdcBalance?.raw, selectedAsset, selectedBalance?.isLoading, selectedBalance?.error, selectedBalance?.raw, tokenOptions.length]);
 
   const handleReview = () => {
     if (!validate()) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    setReviewedSender(address);
     setStep('confirm');
   };
 
   const handleSend = async () => {
+    if (!address || address !== reviewedSender) {
+      setStep('input');
+      setAmountError('Wallet changed. Review the payment again.');
+      return;
+    }
     if (sendCooldown || isLoading || isOffline || tokenOptions.length === 0) return;
+    if (!validate()) { setStep('input'); return; }
     setSendCooldown(true);
     setTimeout(() => setSendCooldown(false), 3_000);
     const result = await sendToken(toAddress, amount, { tokenSymbol: selectedAsset });
@@ -298,6 +288,7 @@ export default function SendScreen() {
   };
 
   const chooseAsset = (symbol: SupportedArcTokenSymbol) => {
+    if (paymentLocked) return;
     setSelectedAsset(symbol);
     setAmount('');
     setAmountError('');
@@ -338,19 +329,16 @@ export default function SendScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.assetSearchBox}>
-          <Ionicons name="search-outline" size={19} color={Colors.text3} />
-          <TextInput
-            value={assetQuery}
-            onChangeText={setAssetQuery}
-            placeholder="Search assets"
-            placeholderTextColor={Colors.text3}
-            autoCapitalize="none"
-            autoCorrect={false}
-            returnKeyType="done"
-            style={styles.assetSearchInput}
-          />
-        </View>
+        <Input
+          accessibilityLabel="Search assets"
+          leftIcon={<Ionicons name="search-outline" size={19} color={Colors.text3} />}
+          value={assetQuery}
+          onChangeText={setAssetQuery}
+          placeholder="Search assets"
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="done"
+        />
 
         <Text style={styles.assetListLabel}>Assets with balance</Text>
         <View style={styles.assetList}>
@@ -364,9 +352,7 @@ export default function SendScreen() {
                   onPress={() => chooseAsset(token.symbol)}
                   activeOpacity={0.72}
                 >
-                  <View style={[styles.assetIcon, { backgroundColor: `${token.accent}16` }]}>
-                    <Text style={[styles.assetIconText, { color: token.accent }]}>{token.iconLabel}</Text>
-                  </View>
+                  <AssetMark symbol={token.symbol} />
                   <View style={styles.assetRowCopy}>
                     <Text style={styles.assetSymbol}>{token.symbol}</Text>
                     <Text style={styles.assetName}>{token.name}</Text>
@@ -395,15 +381,13 @@ export default function SendScreen() {
       <Text style={styles.fieldLabel}>Asset</Text>
       <TouchableOpacity
         style={styles.selectedAssetRow}
-        activeOpacity={params.splitId ? 1 : 0.72}
+        activeOpacity={paymentLocked ? 1 : 0.72}
         onPress={() => {
-          if (!params.splitId) setAssetPickerMode('change');
+          if (!paymentLocked) setAssetPickerMode('change');
         }}
-        disabled={Boolean(params.splitId)}
+        disabled={paymentLocked}
       >
-        <View style={[styles.selectedAssetIcon, { backgroundColor: `${selectedToken.accent}16` }]}>
-          <Text style={[styles.assetIconText, { color: selectedToken.accent }]}>{selectedToken.iconLabel}</Text>
-        </View>
+        <AssetMark symbol={selectedToken.symbol} />
         <View style={styles.selectedAssetCopy}>
           <Text style={styles.selectedAssetSymbol}>{selectedToken.symbol}</Text>
           <Text style={styles.selectedAssetName}>{selectedToken.name}</Text>
@@ -412,9 +396,10 @@ export default function SendScreen() {
           <Text style={styles.selectedAssetBalance}>{selectedBalance?.formatted ?? '0'}</Text>
           <Text style={styles.selectedAssetAvailable}>Available</Text>
         </View>
-        {!params.splitId ? <Ionicons name="chevron-forward" size={18} color={Colors.text3} /> : null}
+        {!paymentLocked ? <Ionicons name="chevron-forward" size={18} color={Colors.text3} /> : null}
       </TouchableOpacity>
       {params.splitId ? <Text style={styles.splitNotice}>Split Bill uses USDC on Arc Testnet.</Text> : null}
+      {paymentLocked ? <Text style={styles.splitNotice}>Payment request details are fixed. Add {selectedAsset} if your balance is insufficient.</Text> : null}
     </View>
   );
 
@@ -460,30 +445,28 @@ export default function SendScreen() {
                 <Text style={styles.fieldLabel}>To</Text>
                 {selectedContact ? <Text style={styles.savedContactText}>{selectedContact.name}</Text> : null}
               </View>
-              <View style={[styles.recipientBox, (addressError || (hasRecipient && !hasValidRecipient)) ? styles.recipientBoxError : null]}>
-                <TextInput
-                  value={toAddress}
-                  onChangeText={(t) => { setToAddress(t.trim()); setAddressError(''); }}
-                  placeholder="Wallet address or contact"
-                  placeholderTextColor={Colors.text3}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  keyboardType="default"
-                  returnKeyType="next"
-                  selectionColor={Colors.primary}
-                  style={styles.recipientInput}
-                />
-                <View style={styles.recipientActions}>
-                  <TouchableOpacity onPress={handlePasteRecipient} style={styles.recipientIconBtn} activeOpacity={0.78}>
-                    <Ionicons name="clipboard-outline" size={18} color={Colors.primary} />
-                  </TouchableOpacity>
-                  <TouchableOpacity onPress={() => router.push('/scan')} style={styles.recipientIconBtn} activeOpacity={0.78}>
-                    <Ionicons name="scan-outline" size={18} color={Colors.primary} />
-                  </TouchableOpacity>
-                </View>
-              </View>
-              {(addressError || (hasRecipient && !hasValidRecipient)) ? <Text style={styles.inlineErrorText}>{addressError || 'Enter a valid 0x EVM address'}</Text> : null}
-              {renderContacts()}
+              <Input
+                accessibilityLabel="Recipient wallet address"
+                value={toAddress}
+                editable={!paymentLocked || !params.address}
+                onChangeText={(t) => { setToAddress(t.trim()); setAddressError(''); }}
+                placeholder="Wallet address or contact"
+                autoCapitalize="none"
+                autoCorrect={false}
+                returnKeyType="next"
+                error={addressError || (hasRecipient && !hasValidRecipient ? 'Enter a valid 0x EVM address' : undefined)}
+                rightIcon={!paymentLocked ? (
+                  <View style={styles.recipientActions}>
+                    <TouchableOpacity accessibilityRole="button" accessibilityLabel="Paste address" onPress={handlePasteRecipient} style={styles.recipientIconBtn} activeOpacity={0.78}>
+                      <Ionicons name="clipboard-outline" size={18} color={Colors.primary} />
+                    </TouchableOpacity>
+                    <TouchableOpacity accessibilityRole="button" accessibilityLabel="Scan address" onPress={() => router.push('/scan')} style={styles.recipientIconBtn} activeOpacity={0.78}>
+                      <Ionicons name="scan-outline" size={18} color={Colors.primary} />
+                    </TouchableOpacity>
+                  </View>
+                ) : null}
+              />
+              {!paymentLocked ? renderContacts() : null}
             </View>
 
             <Card style={styles.amountCard}>
@@ -493,38 +476,22 @@ export default function SendScreen() {
                   <Text style={[styles.assetBadgeText, { color: selectedToken.accent }]} numberOfLines={1}>{selectedAsset}</Text>
                 </View>
               </View>
-              <View style={[styles.walletAmountRow, amountError ? styles.amountRowError : null]}>
-                <TextInput
-                  value={amount}
-                  onChangeText={(t) => { setAmount(sanitizeDecimalInput(t, selectedToken.decimals)); setAmountError(''); }}
-                  placeholder={selectedAsset === 'cirBTC' ? '0.0001' : '0.00'}
-                  placeholderTextColor={Colors.text3}
-                  keyboardType="decimal-pad"
-                  inputMode="decimal"
-                  returnKeyType="done"
-                  blurOnSubmit
-                  onSubmitEditing={() => Keyboard.dismiss()}
-                  inputAccessoryViewID={Platform.OS === 'ios' ? 'send-amount-done' : undefined}
-                  selectionColor={Colors.primary}
-                  style={styles.walletAmountInput}
-                />
-                <Text style={styles.walletAmountSymbol} numberOfLines={1}>{selectedAsset}</Text>
-              </View>
-              {Platform.OS === 'ios' ? (
-                <InputAccessoryView nativeID="send-amount-done">
-                  <View style={styles.accessoryBar}>
-                    <TouchableOpacity style={styles.accessoryDone} onPress={Keyboard.dismiss} activeOpacity={0.75}>
-                      <Text style={styles.accessoryDoneText}>Done</Text>
-                    </TouchableOpacity>
-                  </View>
-                </InputAccessoryView>
-              ) : null}
-              {(amountError || amountInputError) ? <Text style={styles.inlineErrorText}>{amountError || amountInputError}</Text> : null}
+              <Input
+                accessibilityLabel={`Amount (${selectedAsset})`}
+                value={amount}
+                editable={!paymentLocked || !params.amount}
+                onChangeText={(t) => { setAmount(sanitizeDecimalInput(t, selectedToken.decimals)); setAmountError(''); }}
+                placeholder={selectedAsset === 'cirBTC' ? '0.0001' : '0.00'}
+                keyboardType="decimal-pad"
+                inputMode="decimal"
+                error={amountError || amountInputError}
+                rightIcon={<Text style={styles.walletAmountSymbol} numberOfLines={1}>{selectedAsset}</Text>}
+              />
               <View style={styles.balanceMaxRow}>
                 <Text style={styles.availableText}>Available: {selectedBalance?.isLoading ? 'Loading...' : selectedBalance?.error ? 'Unavailable ' + selectedAsset : (selectedBalance?.formatted ?? '0.00') + ' ' + selectedAsset}</Text>
-                <TouchableOpacity onPress={() => setAmount(maxAmountForSelectedToken(selectedAsset, selectedBalance?.raw, selectedToken.decimals, selectedBalance?.formatted))} activeOpacity={0.78}>
+                {!paymentLocked || !params.amount ? <TouchableOpacity onPress={() => setAmount(maxAmountForSelectedToken(selectedAsset, selectedBalance?.raw, selectedToken.decimals, selectedBalance?.formatted))} activeOpacity={0.78}>
                   <Text style={styles.maxAction}>MAX</Text>
-                </TouchableOpacity>
+                </TouchableOpacity> : null}
               </View>
             </Card>
 
@@ -608,7 +575,7 @@ export default function SendScreen() {
 
   const renderResult = () => (
     <View style={styles.resultContainer}>
-      <View style={styles.successIcon}><Ionicons name="checkmark-circle" size={72} color={Colors.success} /></View>
+      <View style={styles.successIcon}><PaymentStatusMark status="confirmed" size={72} /></View>
       <Text style={styles.resultTitle}>Sent!</Text>
       <Text style={styles.resultAmount}>{amount} {selectedAsset}</Text>
       <Text style={styles.resultSub}>to {selectedContact?.name ?? shortenAddress(toAddress, 6)}</Text>
@@ -710,18 +677,6 @@ const styles = StyleSheet.create({
   headerTitle: { ...Typography.sectionTitle, color: Colors.text1 },
   content: { width: '100%', maxWidth: 480, alignSelf: 'center', padding: Layout.screenPadding, gap: Spacing.md, paddingBottom: Spacing.xxl },
   assetPickerContent: { width: '100%', maxWidth: 480, alignSelf: 'center', padding: Layout.screenPadding, paddingBottom: Spacing.xxl, gap: Spacing.md },
-  assetSearchBox: {
-    minHeight: 52,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 14,
-    borderRadius: Radius.lg,
-    backgroundColor: Colors.elevated,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Colors.border,
-  },
-  assetSearchInput: { flex: 1, minHeight: 50, color: Colors.text1, fontFamily: FontFamily.body, fontSize: FontSize.md },
   assetListLabel: { color: Colors.text2, ...Typography.label, marginTop: 2 },
   assetList: {
     overflow: 'hidden',
@@ -732,8 +687,6 @@ const styles = StyleSheet.create({
   },
   assetRow: { minHeight: 72, flexDirection: 'row', alignItems: 'center', gap: 11, paddingHorizontal: 14 },
   assetRowDivider: { height: 1, marginLeft: 66, backgroundColor: Colors.border },
-  assetIcon: { width: 40, height: 40, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  assetIconText: { fontFamily: FontFamily.displaySemiBold, fontSize: 12 },
   assetRowCopy: { flex: 1 },
   assetSymbol: { color: Colors.text1, fontFamily: FontFamily.bodySemiBold, fontSize: FontSize.md },
   assetName: { color: Colors.text3, fontFamily: FontFamily.body, fontSize: FontSize.xs, marginTop: 3 },
@@ -767,7 +720,6 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: Colors.border,
   },
-  selectedAssetIcon: { width: 40, height: 40, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   selectedAssetCopy: { flex: 1 },
   selectedAssetSymbol: { color: Colors.text1, fontFamily: FontFamily.bodySemiBold, fontSize: FontSize.md },
   selectedAssetName: { color: Colors.text3, fontFamily: FontFamily.body, fontSize: FontSize.xs, marginTop: 2 },
@@ -786,14 +738,9 @@ const styles = StyleSheet.create({
   tokenChipBalance: { color: Colors.text3, fontFamily: FontFamily.bodyMedium, fontSize: 9, marginTop: 2, maxWidth: '100%' },
   splitNotice: { color: Colors.text3, fontFamily: FontFamily.bodyMedium, fontSize: FontSize.xs, marginBottom: 4 },
   amountLabel: { ...Typography.label, color: Colors.text2 },
-  amountRow: { minWidth: 220, maxWidth: '92%', minHeight: 92, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 18, borderRadius: Radius.xl, backgroundColor: 'rgba(26,26,38,0.55)', borderWidth: 1, borderColor: Colors.border },
-  amountRowError: { borderColor: Colors.error },
+  amountRow: { minWidth: 220, maxWidth: '92%', minHeight: 92, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 18, borderRadius: Radius.xl, backgroundColor: 'rgba(4,41,34,0.55)', borderWidth: 1, borderColor: Colors.border },
   dollarSign: { fontSize: 38, fontWeight: '300', color: Colors.text3, lineHeight: 48 },
   amountInput: { width: 180, minWidth: 112, maxWidth: 220, height: 64, textAlign: 'center', fontFamily: FontFamily.displaySemiBold, fontSize: 42, color: Colors.text1, letterSpacing: -1.1, paddingVertical: 0 },
-  accessoryBar: { minHeight: 44, alignItems: 'flex-end', justifyContent: 'center', paddingHorizontal: 14, backgroundColor: '#141722', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.12)' },
-  accessoryDone: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: Radius.full, backgroundColor: 'rgba(0,212,255,0.14)' },
-  accessoryDoneText: { color: Colors.primary, fontSize: FontSize.sm, fontWeight: '700' },
-  amountErrorText: { color: Colors.error, fontSize: FontSize.xs, marginTop: 2 },
   maxBtn: { paddingVertical: 6 },
   maxBtnText: { fontSize: FontSize.xs, color: Colors.primary },
   contactsCard: { gap: 12, paddingVertical: 14 },
@@ -817,12 +764,8 @@ const styles = StyleSheet.create({
   fieldHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   fieldLabel: { color: Colors.text2, ...Typography.label },
   savedContactText: { color: Colors.success, fontFamily: FontFamily.bodySemiBold, fontSize: FontSize.xs, flexShrink: 1 },
-  recipientBox: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 14, paddingRight: 8, borderRadius: Radius.lg, backgroundColor: 'rgba(26,26,38,0.74)', borderWidth: 1, borderColor: Colors.border },
-  recipientBoxError: { borderColor: Colors.error },
-  recipientInput: { flex: 1, minHeight: 54, color: Colors.text1, fontFamily: FontFamily.bodyMedium, fontSize: FontSize.md },
   recipientActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  recipientIconBtn: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,212,255,0.10)', borderWidth: 1, borderColor: 'rgba(0,212,255,0.20)' },
-  inlineErrorText: { color: Colors.error, fontSize: FontSize.xs, fontWeight: '700', lineHeight: 17 },
+  recipientIconBtn: { width: 44, height: 44, borderRadius: Radius.md, alignItems: 'center', justifyContent: 'center' },
   contactsMiniWrap: { gap: 8, paddingTop: 2 },
   contactsMiniHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   contactsMiniTitle: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 32 },
@@ -832,17 +775,15 @@ const styles = StyleSheet.create({
   contactPillActive: { borderColor: Colors.primary, backgroundColor: Colors.primaryGlow },
   contactDot: { width: 8, height: 8, borderRadius: 8 },
   contactPillText: { color: Colors.text1, fontFamily: FontFamily.bodySemiBold, fontSize: FontSize.xs, flexShrink: 1 },
-  amountCard: { gap: 12, backgroundColor: 'rgba(18,18,28,0.9)', borderColor: 'rgba(255,255,255,0.08)' },
+  amountCard: { gap: 12, backgroundColor: 'rgba(4,41,34,0.9)', borderColor: 'rgba(255,255,255,0.08)' },
   amountCardHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   assetBadge: { maxWidth: 96, borderWidth: 1, borderRadius: Radius.full, paddingHorizontal: 10, paddingVertical: 6 },
   assetBadgeText: { fontFamily: FontFamily.bodySemiBold, fontSize: FontSize.xs, letterSpacing: 0.2 },
-  walletAmountRow: { minHeight: 66, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, borderRadius: Radius.lg, backgroundColor: 'rgba(255,255,255,0.045)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
-  walletAmountInput: { flex: 1, minHeight: 62, color: Colors.text1, fontFamily: FontFamily.displaySemiBold, fontSize: 34, letterSpacing: -0.7, paddingVertical: 0 },
   walletAmountSymbol: { maxWidth: 74, color: Colors.text2, fontFamily: FontFamily.bodySemiBold, fontSize: FontSize.sm },
   balanceMaxRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   availableText: { flex: 1, color: Colors.text3, fontFamily: FontFamily.bodyMedium, fontSize: FontSize.xs },
   maxAction: { color: Colors.primary, fontFamily: FontFamily.bodySemiBold, fontSize: FontSize.xs, letterSpacing: 0.5 },
-  feeInline: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 10, borderRadius: Radius.lg, backgroundColor: 'rgba(0,212,255,0.075)', borderWidth: 1, borderColor: 'rgba(0,212,255,0.14)' },
+  feeInline: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 10, borderRadius: Radius.lg, backgroundColor: 'rgba(108,244,213,0.075)', borderWidth: 1, borderColor: 'rgba(108,244,213,0.14)' },
   feeInlineOffline: { backgroundColor: Colors.warningBg, borderColor: 'rgba(255,181,71,0.24)' },
   feeInlineText: { flex: 1, color: Colors.text2, fontFamily: FontFamily.bodyMedium, fontSize: FontSize.xs },
   confirmHero: { alignItems: 'center', paddingVertical: Spacing.xl, gap: 4 },

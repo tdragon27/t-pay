@@ -1,6 +1,7 @@
 {
     "expo":  {
                  "name":  "T Pay",
+                 "icon":  "./assets/icon.png",
                  "slug":  "t-pay",
                  "version":  "1.0.0",
                  "orientation":  "portrait",
@@ -9,7 +10,7 @@
                  "splash":  {
                                 "image":  "./assets/splash-icon.png",
                                 "resizeMode":  "contain",
-                                "backgroundColor":  "#0A0A0F"
+                                "backgroundColor":  "#001713"
                             },
                  "updates":  {
                                  "fallbackToCacheTimeout":  0
@@ -26,12 +27,17 @@
                                            }
                          },
                  "android":  {
+                                 "adaptiveIcon": {
+                                     "foregroundImage": "./assets/adaptive-icon.png",
+                                     "backgroundColor": "#00261F"
+                                 },
                                  "package":  "com.tpay.wallet",
                                  "permissions":  [
                                                      "android.permission.CAMERA"
                                                  ]
                              },
                  "web":  {
+                             "favicon":  "./assets/favicon.png",
                              "bundler":  "metro"
                          },
                  "plugins":  [
@@ -40,9 +46,9 @@
                                      "expo-splash-screen",
                                      {
                                          "image":  "./assets/splash-icon.png",
-                                         "imageWidth":  180,
+                                         "imageWidth":  210,
                                          "resizeMode":  "contain",
-                                         "backgroundColor":  "#0A0A0F"
+                                         "backgroundColor":  "#001713"
                                      }
                                  ],
                                  "expo-secure-store",

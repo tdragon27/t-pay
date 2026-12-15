@@ -8,8 +8,8 @@ export default function IndexRoute() {
 
   if (!isLoaded) {
     return (
-      <View style={{ flex: 1, backgroundColor: '#0A0A0F', alignItems: 'center', justifyContent: 'center' }}>
-        <ActivityIndicator size="large" color="#00D4FF" />
+      <View style={{ flex: 1, backgroundColor: '#001713', alignItems: 'center', justifyContent: 'center' }}>
+        <ActivityIndicator size="large" color="#6CF4D5" />
       </View>
     );
   }

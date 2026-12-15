@@ -4,14 +4,12 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import { Platform } from 'react-native';
 import { randomBytes, sha256, toUtf8Bytes } from 'ethers';
 import { STORAGE_KEYS } from '@/constants/STORAGE_KEYS';
-import { wipeWallet } from '@/lib/wallet';
 
 const PIN_HASH_KEY = 'tpay_pin_hash_v1';
 const PIN_SALT_KEY = 'tpay_pin_salt_v1';
 const BIOMETRIC_KEY = 'tpay_biometric_enabled_v1';
 const DEFAULT_AUTO_LOCK_MS = 2 * 60 * 1000;
 const SOFT_LOCK_ATTEMPTS = 5;
-const WIPE_ATTEMPTS = 10;
 const PIN_LOCK_MS = 30_000;
 
 export function isPinSecurityEnabled() {
@@ -131,16 +129,12 @@ export async function verifyPin(pin: string) {
 
   const attempts = state.attempts + 1;
   await AsyncStorage.setItem(STORAGE_KEYS.PIN_ATTEMPTS, String(attempts));
-  if (attempts >= WIPE_ATTEMPTS) {
-    await wipeWallet();
-    await AsyncStorage.clear();
-    throw new Error('Wallet wiped after 10 failed PIN attempts.');
-  }
   if (attempts >= SOFT_LOCK_ATTEMPTS) {
-    await AsyncStorage.setItem(STORAGE_KEYS.PIN_LOCK_UNTIL, String(Date.now() + PIN_LOCK_MS));
-    throw new Error('Too many failed attempts. Locked for 30 seconds.');
+    const delay = Math.min(PIN_LOCK_MS * 2 ** Math.min(attempts - SOFT_LOCK_ATTEMPTS, 7), 60 * 60 * 1000);
+    await AsyncStorage.setItem(STORAGE_KEYS.PIN_LOCK_UNTIL, String(Date.now() + delay));
+    throw new Error('Too many failed attempts. Try again after the temporary lock expires.');
   }
-  throw new Error(`Incorrect PIN. ${WIPE_ATTEMPTS - attempts} attempts before wipe.`);
+  throw new Error('Incorrect PIN. Please try again.');
 }
 
 export async function canUseBiometrics() {

@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { StyleSheet, Text, TextInput, type StyleProp, type TextStyle } from 'react-native';
+import { Platform, StyleSheet, Text, TextInput, type StyleProp, type TextStyle } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedProps,
@@ -38,6 +38,7 @@ export function AnimatedBalanceText({
   const animatedValue = useSharedValue(value);
 
   useEffect(() => {
+    if (Platform.OS === 'web') return;
     animatedValue.value = reduceMotion
       ? value
       : withTiming(value, {
@@ -52,13 +53,17 @@ export function AnimatedBalanceText({
   });
 
   if (hidden) return <Text style={style}>$ ••••</Text>;
-  if (reduceMotion) return <Text style={style}>{formatUsd(value)}</Text>;
+  // RN Web does not reliably paint animated TextInput.defaultValue on a cold launch.
+  if (reduceMotion || Platform.OS === 'web') {
+    return <Text style={style} numberOfLines={1} adjustsFontSizeToFit>{formatUsd(value)}</Text>;
+  }
 
   return (
     <AnimatedTextInput
+      defaultValue={formatUsd(value)}
+      accessibilityLabel={formatUsd(value)}
       animatedProps={animatedProps}
       editable={false}
-      importantForAccessibility="no"
       pointerEvents="none"
       style={[styles.input, style]}
       underlineColorAndroid="transparent"

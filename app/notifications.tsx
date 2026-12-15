@@ -28,7 +28,7 @@ function colorFor(type: TPayNotification['type']) {
   if (type === 'payment') return Colors.success;
   if (type === 'bridge') return Colors.primary;
   if (type === 'security') return Colors.warning;
-  if (type === 'invoice') return '#8B79FF';
+  if (type === 'invoice') return '#89E9D7';
   return Colors.text2;
 }
 
@@ -137,7 +137,7 @@ const styles = StyleSheet.create({
   iconBtn: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border },
   headerTitle: { color: Colors.text1, fontSize: FontSize.lg, fontWeight: '800' },
   content: { padding: Spacing.md, gap: Spacing.md, paddingBottom: Spacing.xxl },
-  heroCard: { gap: 10, backgroundColor: '#10161F', borderColor: '#203244' },
+  heroCard: { gap: 10, backgroundColor: '#042922', borderColor: '#205248' },
   heroEyebrow: { color: Colors.primary, fontSize: FontSize.xs, fontWeight: '800', letterSpacing: 1, textTransform: 'uppercase' },
   heroTitle: { color: Colors.text1, fontSize: 23, lineHeight: 29, fontWeight: '800' },
   heroSub: { color: Colors.text2, fontSize: FontSize.sm, lineHeight: 20 },
@@ -147,7 +147,7 @@ const styles = StyleSheet.create({
   emptySub: { color: Colors.text2, fontSize: FontSize.sm, textAlign: 'center', lineHeight: 20 },
   listCard: { paddingVertical: 0, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
-  rowBorder: { borderBottomWidth: 1, borderBottomColor: '#1E1E2A' },
+  rowBorder: { borderBottomWidth: 1, borderBottomColor: '#0C382F' },
   rowIcon: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   rowMeta: { flex: 1, gap: 3 },
   rowTitleLine: { flexDirection: 'row', alignItems: 'center', gap: 7 },

@@ -1,5 +1,8 @@
-﻿import { formatUnits, parseUnits } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
+import { useWalletStore } from '@/store/walletStore';
+import { formatUnits, isHash, type Address } from 'viem';
+import type { SwapEstimate } from '@circle-fin/app-kit';
+import { SUPPORTED_ARC_TESTNET_TOKENS } from '@/constants/tokens';
+import { assertReviewedSwap, checkSwapContext, checkSwapOutput, receivedSwapAmount, requiredSwapUsdcWei, swapAsset, swapUnits } from '@/utils/swapChecks';
 import {
   ARC_CONTRACTS,
   FX_TOKENS,
@@ -13,9 +16,8 @@ import {
   isArcAppKitSwapAvailable,
 } from '@/lib/arcAppKit';
 import { ERC20_ABI, getPublicClient } from '@/lib/viemClient';
-import { loadPrivateKey } from '@/lib/wallet';
+import { authorizeSigner, loadPrivateKey } from '@/lib/wallet';
 import { convertUsdToLocal, getUsdToVndRate } from '@/services/fiatRateService';
-import { normalizeDecimalInput } from '@/utils/format';
 import { friendlyFxError } from '@/utils/fxErrors';
 
 export type LocalCurrency = 'USD' | 'VND';
@@ -32,6 +34,7 @@ export interface MarketTicker {
 }
 
 export interface FxQuote {
+  readonly sender: Address;
   provider: FxProvider;
   source: FxQuoteSource;
   requestMode: QuoteRequestMode;
@@ -44,15 +47,12 @@ export interface FxQuote {
   minOut: number;
   maxIn?: number;
   rate: number;
-  fee: number;
-  feeBps: number;
-  priceImpact: number;
+  requiredUsdcWei: bigint;
+  fees: NonNullable<SwapEstimate['fees']>;
   slippageBps: number;
   deadline: number;
   timestamp: number;
   localCurrency: LocalCurrency;
-  localIn: number;
-  localOut: number;
   amountIn: string;
   amountOut: string;
   amountInRaw: bigint;
@@ -71,7 +71,7 @@ export interface FxSwapResult {
   provider: FxProvider;
   source: FxQuoteSource;
   txHash: string;
-  amountOut: string;
+  amountOut: string | null;
   quote: FxQuote;
 }
 
@@ -90,9 +90,6 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string)
   });
 }
 
-// Arc App Kit docs: among testnets, Arc Testnet Swap supports USDC, EURC, and cirBTC only.
-const ARC_APP_KIT_SWAP_SYMBOLS = new Set<FxTokenSymbol>(['USDC', 'EURC', 'cirBTC']);
-
 const DISPLAY_USD: Partial<Record<FxTokenSymbol, number>> = {
   USDC: 1,
   USDT: 1,
@@ -103,13 +100,6 @@ const DISPLAY_USD: Partial<Record<FxTokenSymbol, number>> = {
 
 function displayUsd(symbol: FxTokenSymbol) {
   return DISPLAY_USD[symbol] ?? null;
-}
-
-function parseAmount(value: string | number, decimals: number) {
-  const normalized = normalizeDecimalInput(value);
-  if (normalized === '.') return 0n;
-  const [whole, fraction = ''] = normalized.split('.');
-  return parseUnits((whole || '0') + '.' + fraction.slice(0, decimals), decimals);
 }
 
 function rawToNumber(raw: bigint, decimals: number) {
@@ -128,11 +118,6 @@ function decimalString(raw: bigint, decimals: number) {
   return formatUnits(raw, decimals);
 }
 
-function normalizePrivateKey(privateKey: string): `0x${string}` {
-  const trimmed = privateKey.trim();
-  return (trimmed.startsWith('0x') ? trimmed : `0x${trimmed}`) as `0x${string}`;
-}
-
 function isDexConfigured(fromSymbol: FxTokenSymbol, toSymbol: FxTokenSymbol) {
   return Boolean(ARC_CONTRACTS.DEX_ROUTER && FX_TOKENS[fromSymbol].address && FX_TOKENS[toSymbol].address);
 }
@@ -143,28 +128,8 @@ function resolveProvider(fromSymbol: FxTokenSymbol, toSymbol: FxTokenSymbol, ove
   return isArcAppKitSwapAvailable(fromSymbol, toSymbol) ? 'stablefx' : 'dex';
 }
 
-async function readTokenBalanceForPrivateKey(privateKey: string, symbol: FxTokenSymbol) {
-  const token = FX_TOKENS[symbol];
-  if (!token?.address) throw new Error(`${symbol} contract address is not configured for Arc Testnet.`);
-
-  const account = privateKeyToAccount(normalizePrivateKey(privateKey));
-  const raw = await getPublicClient().readContract({
-    address: token.address,
-    abi: ERC20_ABI,
-    functionName: 'balanceOf',
-    args: [account.address],
-  });
-
-  return raw as bigint;
-}
-
 export function getArcSupportedFxTokenSymbols(): FxTokenSymbol[] {
-  return (Object.keys(FX_TOKENS) as FxTokenSymbol[]).filter((symbol) => {
-    const token = FX_TOKENS[symbol];
-    if (!token.address) return false;
-    if (ARC_APP_KIT_SWAP_SYMBOLS.has(symbol)) return true;
-    return Boolean(ARC_CONTRACTS.DEX_ROUTER || process.env.EXPO_PUBLIC_TPAY_BACKEND_URL);
-  });
+  return SUPPORTED_ARC_TESTNET_TOKENS.map(t => t.symbol);
 }
 
 export function isLiveFxPairSupported(fromSymbol: FxTokenSymbol, toSymbol: FxTokenSymbol) {
@@ -204,7 +169,7 @@ export async function getFxQuote(input: {
   if (input.fromSymbol === input.toSymbol) throw new Error('Choose two different assets to swap.');
 
   const requestMode = input.amountMode || 'EXACT_INPUT';
-  const slippageBps = input.slippageBps || DEFAULT_SLIPPAGE_BPS;
+  const slippageBps = input.slippageBps ?? DEFAULT_SLIPPAGE_BPS;
   const deadline = Date.now() + (input.deadlineSeconds || DEFAULT_DEADLINE_SECONDS) * 1000;
   const provider = resolveProvider(input.fromSymbol, input.toSymbol, input.providerOverride);
 
@@ -219,16 +184,16 @@ export async function getFxQuote(input: {
     throw new Error(`No connected Arc swap route is available for ${input.fromSymbol} -> ${input.toSymbol}. ${dexHint}`);
   }
 
-  const amountInRaw = parseAmount(input.amount, fromToken.decimals);
-  if (amountInRaw <= 0n) throw new Error('Enter an amount greater than 0.');
-
-  const privateKey = await loadPrivateKey();
-  if (!privateKey) throw new Error('Wallet private key is not available. Unlock or import a wallet first.');
+  swapAsset(input.toSymbol);
+  const amountInRaw = swapUnits(input.amount, swapAsset(input.fromSymbol).decimals);
+  const sender = useWalletStore.getState().address;
+  if (!sender) throw new Error('Open a wallet before requesting a quote.');
+  await authorizeSigner(sender);
 
   try {
     const appKitQuote = await withTimeout(
       estimateArcStableSwapWithAppKit({
-        privateKey,
+        address: sender,
         fromSymbol: input.fromSymbol,
         toSymbol: input.toSymbol,
         amount: decimalString(amountInRaw, fromToken.decimals),
@@ -238,17 +203,14 @@ export async function getFxQuote(input: {
       'Swap quote timed out.',
     );
 
-    const amountOutRaw = parseAmount(appKitQuote.expectedOut, toToken.decimals);
-    const minOutRaw = parseAmount(appKitQuote.minOut || appKitQuote.expectedOut, toToken.decimals);
+    if (useWalletStore.getState().address !== sender) throw new Error('Wallet changed. Request a fresh quote.');
+    const { estimate } = appKitQuote;
+    checkSwapContext(estimate, sender, input.fromSymbol, input.toSymbol, amountInRaw);
+    const { amountOutRaw, minOutRaw } = checkSwapOutput(input.toSymbol, estimate.estimatedOutput, estimate.stopLimit, slippageBps);
     const inputAmount = rawToNumber(amountInRaw, fromToken.decimals);
     const expectedOut = rawToNumber(amountOutRaw, toToken.decimals);
     const minOut = rawToNumber(minOutRaw, toToken.decimals);
     const rate = inputAmount > 0 ? expectedOut / inputAmount : 0;
-    const fiatRate = await getUsdToVndRate().catch(() => ({ usdToVndRate: 25500 }));
-    const localCurrency = input.localCurrency || 'VND';
-    const fromUsd = displayUsd(input.fromSymbol);
-    const toUsd = displayUsd(input.toSymbol);
-
     return {
       provider,
       source: 'STABLEFX',
@@ -261,15 +223,12 @@ export async function getFxQuote(input: {
       expectedOut,
       minOut,
       rate,
-      fee: Number(appKitQuote.fee || 0),
-      feeBps: 0,
-      priceImpact: 0,
+      requiredUsdcWei: requiredSwapUsdcWei({ fromToken: input.fromSymbol, amountInRaw, fees: estimate.fees ?? [] }),
+      fees: estimate.fees ?? [],
       slippageBps,
       deadline,
       timestamp: Date.now(),
-      localCurrency,
-      localIn: fromUsd === null ? 0 : convertUsdToLocal(inputAmount * fromUsd, localCurrency, fiatRate.usdToVndRate),
-      localOut: toUsd === null ? 0 : convertUsdToLocal(expectedOut * toUsd, localCurrency, fiatRate.usdToVndRate),
+      localCurrency: input.localCurrency ?? 'USD',
       amountIn: rawToDisplay(amountInRaw, fromToken.decimals),
       amountOut: rawToDisplay(amountOutRaw, toToken.decimals),
       amountInRaw,
@@ -277,6 +236,7 @@ export async function getFxQuote(input: {
       minOutRaw,
       expiresAt: deadline,
       note: 'Quote powered by Circle on Arc Testnet. Review before confirming the swap.',
+      sender,
       routeId: 'appkit-swap',
       routeLabel: 'Circle',
       routeSymbols: [input.fromSymbol, input.toSymbol],
@@ -300,25 +260,39 @@ export async function executeFxSwap(input: {
   providerOverride?: FxExecutionMode;
   quote?: FxQuote;
 }): Promise<FxSwapResult> {
-  const quote = input.quote || await getFxQuote(input);
-  if (Date.now() > quote.deadline) throw new Error('Quote expired. Please refresh the quote before executing.');
+  const sender = useWalletStore.getState().address;
+  const quote = input.quote;
+  if (!quote || input.amountMode === 'EXACT_OUTPUT') throw new Error('Review an exact-input quote before swapping.');
+  if (!sender || quote.sender !== sender) throw new Error('Wallet changed. Request a fresh quote.');
+  assertReviewedSwap(quote, sender, input);
   if (quote.requestMode !== 'EXACT_INPUT') throw new Error('Only Spend exact swaps can be executed in this App Kit build.');
 
   if (!isArcAppKitSwapAvailable(quote.fromToken, quote.toToken)) {
     throw new Error(`No live Arc App Kit swap route is available for ${quote.fromToken} -> ${quote.toToken}.`);
   }
 
-  const privateKey = await loadPrivateKey();
-  if (!privateKey) throw new Error('Wallet private key is not available. Unlock or import a wallet first.');
-
   const fromToken = FX_TOKENS[quote.fromToken];
-  const balanceRaw = await readTokenBalanceForPrivateKey(privateKey, quote.fromToken);
+  const publicClient = getPublicClient();
+  const [balanceRaw, nativeWei] = await withTimeout(Promise.all([
+    publicClient.readContract({
+      address: swapAsset(quote.fromToken).contractAddress, abi: ERC20_ABI, functionName: 'balanceOf', args: [sender],
+    }),
+    publicClient.getBalance({ address: sender }),
+  ]), QUOTE_TIMEOUT_MS, 'Balance check timed out.').catch(() => {
+    throw new Error('Could not verify funds on Arc. No swap was sent. Refresh balances and try again.');
+  });
   if (balanceRaw < quote.amountInRaw) {
     throw new Error(
       `Insufficient ${quote.fromToken} balance. You have ${rawToDisplay(balanceRaw, fromToken.decimals)} ${quote.fromToken}, but need ${quote.amountIn} ${quote.fromToken}.`,
     );
   }
 
+  if (nativeWei < requiredSwapUsdcWei(quote)) throw new Error('Keep enough USDC for the estimated network fee.');
+  if (useWalletStore.getState().address !== sender) throw new Error('Wallet changed. Request a fresh quote.');
+  assertReviewedSwap(quote, sender, input);
+  const privateKey = await loadPrivateKey(sender);
+  if (useWalletStore.getState().address !== sender) throw new Error('Wallet changed. Request a fresh quote.');
+  assertReviewedSwap(quote, sender, input);
   try {
     const result = await executeArcStableSwapWithAppKit({
       privateKey,
@@ -326,20 +300,30 @@ export async function executeFxSwap(input: {
       toSymbol: quote.toToken,
       amount: decimalString(quote.amountInRaw, fromToken.decimals),
       slippageBps: quote.slippageBps,
+      stopLimit: formatUnits(quote.minOutRaw, swapAsset(quote.toToken).decimals),
     });
 
+    let amountOut: string | null = null;
+    if (isHash(result.txHash) && result.result.progress.status === 'DONE') {
+      try {
+        checkSwapContext(result.result, sender, quote.fromToken, quote.toToken, quote.amountInRaw);
+        const receipt = await withTimeout(publicClient.getTransactionReceipt({ hash: result.txHash }), 8_000, 'Receipt pending.');
+        amountOut = receivedSwapAmount(receipt, result.txHash, sender, quote.toToken, quote.minOutRaw);
+      } catch { /* Keep the hash for verification. Never substitute an estimated amount. */ }
+    }
     return {
       provider: quote.provider,
       source: quote.source,
       txHash: result.txHash,
-      amountOut: result.amountOut || quote.amountOut,
+      amountOut,
       quote,
     };
   } catch (err) {
     throw new Error(friendlyFxError(err, {
       fromSymbol: quote.fromToken,
       toSymbol: quote.toToken,
-      fallback: 'Swap failed. Please try again.',
+      execution: true,
+      fallback: 'Swap not confirmed. Check Activity before trying again.',
     }));
   }
 }

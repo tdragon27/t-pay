@@ -107,7 +107,7 @@ export function LiquidGlassSurface({
       {sheen && !reduceMotion ? (
         <Animated.View style={[styles.sheen, sheenStyle]} pointerEvents="none">
           <LinearGradient
-            colors={['rgba(255,255,255,0)', 'rgba(220,249,255,0.18)', 'rgba(255,255,255,0)']}
+            colors={['rgba(255,255,255,0)', 'rgba(184,255,236,0.18)', 'rgba(255,255,255,0)']}
             start={{ x: 0, y: 0.5 }}
             end={{ x: 1, y: 0.5 }}
             style={StyleSheet.absoluteFill}
@@ -124,7 +124,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: Glass.border,
-    backgroundColor: 'rgba(12,17,24,0.58)',
+    backgroundColor: 'rgba(4,41,34,0.58)',
     shadowColor: '#000000',
     shadowOpacity: 0.16,
     shadowRadius: 16,
@@ -132,7 +132,7 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   androidFallback: {
-    backgroundColor: 'rgba(17,23,32,0.94)',
+    backgroundColor: 'rgba(4,41,34,0.94)',
   },
   topHighlight: {
     position: 'absolute',

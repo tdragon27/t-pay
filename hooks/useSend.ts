@@ -1,8 +1,11 @@
+import { walletScope } from '@/utils/walletScope';
+import { useWalletStore } from '@/store/walletStore';
 // hooks/useSend.ts - handles Arc Testnet ERC-20 sends for supported T Pay assets
 
 import { useState, useCallback } from 'react';
 import { formatUnits, isAddress, parseUnits, type Hex } from 'viem';
-import { createArcWalletClient, getPublicClient, ERC20_ABI } from '@/lib/viemClient';
+import { matchesVaultReceipt, VAULT_FEE_CAP, type VaultTransfer } from '@/lib/vaultPolicy';
+import { createVaultTransferClient, createArcWalletClient, getPublicClient, ERC20_ABI } from '@/lib/viemClient';
 import { waitForSuccessfulReceipt } from '@/lib/transactionReceipt';
 import { ARC_TESTNET_DEFAULTS } from '@/constants/chains';
 import { getArcTestnetToken, type SupportedArcTokenSymbol } from '@/constants/tokens';
@@ -36,6 +39,7 @@ export interface SendResult {
 
 interface SendTokenOptions {
   tokenSymbol?: SupportedArcTokenSymbol;
+  vaultMove?: VaultTransfer;
 }
 
 function errorDetails(err: any): string {
@@ -83,6 +87,7 @@ function compactErrorMessage(err: any, submitted = false) {
 }
 
 export function useSend() {
+  const expectedSender = useWalletStore(state => state.address);
   const [status, setStatus] = useState<SendStatus>('idle');
   const [txHash, setTxHash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -92,6 +97,7 @@ export function useSend() {
     amountStr: string,
     options: SendTokenOptions = {},
   ): Promise<SendResult> => {
+    const scope = walletScope();
     setStatus('idle');
     setError(null);
     setTxHash(null);
@@ -99,6 +105,7 @@ export function useSend() {
     const token = getArcTestnetToken(options.tokenSymbol ?? 'USDC');
     const tokenSymbol = token.symbol;
     let hash: Hex | null = null;
+    let signedHash: Hex | undefined;
     let intentId: string | undefined;
     let senderAddress: `0x${string}` | undefined;
     const normalizedAmount = amountStr.trim();
@@ -108,15 +115,20 @@ export function useSend() {
       const unlocked = await ensureCriticalAuth();
       if (!unlocked) throw new Error('Wallet unlock is required before sending.');
 
-      const pk = await loadPrivateKey();
-      if (!pk) throw new Error('Wallet not found. Please import or create a wallet.');
+      const move = options.vaultMove;
 
       const amount = parseUnits(normalizedAmount, token.decimals);
       if (amount <= 0n) throw new Error('Amount must be greater than 0.');
 
       setStatus('signing');
       const publicClient = getPublicClient();
-      const walletClient = createArcWalletClient(pk as Hex);
+      if (move && (move.from !== expectedSender || move.to !== toAddress || move.amount !== amount ||
+          move.symbol !== tokenSymbol || await publicClient.getChainId() !== ARC_TESTNET_DEFAULTS.CHAIN_ID)) {
+        throw new Error('Vault transfer changed. Please review it again on Arc Testnet.');
+      }
+      const walletClient = move
+        ? await createVaultTransferClient(move, value => { signedHash = value; })
+        : createArcWalletClient(await loadPrivateKey(expectedSender));
       const account = walletClient.account!;
       senderAddress = account.address;
 
@@ -152,7 +164,8 @@ export function useSend() {
         account: account.address,
       } as const;
 
-      await publicClient.simulateContract(transferRequest);
+      const simulation = await publicClient.simulateContract(transferRequest);
+      if (move && simulation.result !== true) throw new Error('The Vault transfer simulation failed.');
 
       const estimatedGas = await publicClient.estimateContractGas(transferRequest);
       const gasLimit = addArcGasLimitBuffer(estimatedGas);
@@ -176,6 +189,9 @@ export function useSend() {
         maxPriorityFeePerGas = maxFeePerGas;
       }
 
+      if (move && arcGasCostWei(gasLimit, maxFeePerGas) > VAULT_FEE_CAP) {
+        throw new Error('Arc network fee exceeds the Vault limit. Try again later.');
+      }
       const nativeBalanceWei = await publicClient.getBalance({ address: account.address });
       if (!hasEnoughNativeUsdc({
         nativeBalanceWei,
@@ -201,7 +217,7 @@ export function useSend() {
       await updatePaymentIntent(intentId, { status: 'submitting' });
       // Never retry through a second provider after an ambiguous broadcast error.
       // One deterministic submission prevents accidental duplicate payments.
-      hash = await walletClient.writeContract({
+      const rpcHash = await walletClient.writeContract({
         account,
         address: token.contractAddress,
         abi: ERC20_ABI,
@@ -212,6 +228,8 @@ export function useSend() {
         maxPriorityFeePerGas,
       });
 
+      if (move && signedHash !== rpcHash) throw new Error('Unexpected transaction hash from Arc RPC.');
+      hash = rpcHash;
       setTxHash(hash);
       await updatePaymentIntent(intentId, { status: 'submitted', txHash: hash });
 
@@ -221,7 +239,7 @@ export function useSend() {
         label: `Send ${normalizedAmount} ${tokenSymbol}`,
         explorerUrl: `${process.env.EXPO_PUBLIC_ARC_EXPLORER ?? ARC_TESTNET_DEFAULTS.EXPLORER_URL}/tx/${hash}`,
         metadata: { to: toAddress, amount: normalizedAmount, token: tokenSymbol, paymentIntentId: intentId },
-      });
+      }, scope);
 
       await updatePaymentIntent(intentId, { status: 'pending', txHash: hash });
       await recordActivity({
@@ -237,11 +255,14 @@ export function useSend() {
         counterparty: toAddress,
         label: `Send ${normalizedAmount} ${tokenSymbol}`,
         paymentIntentId: intentId,
-      });
+      }, scope);
 
       setStatus('confirming');
-      await waitForSuccessfulReceipt(publicClient, hash);
-      await markPendingTx(hash, 'confirmed');
+      const receipt = await waitForSuccessfulReceipt(publicClient, hash);
+      if (move && !matchesVaultReceipt(move, hash, receipt)) {
+        throw new Error('Vault transfer is not verified. Check the transaction on ArcScan before retrying.');
+      }
+      await markPendingTx(hash, 'confirmed', scope);
       await updatePaymentIntent(intentId, { status: 'confirmed', txHash: hash, paidAt: Date.now() });
       await recordActivity({
         id: `intent_${intentId}`,
@@ -256,7 +277,7 @@ export function useSend() {
         counterparty: toAddress,
         label: `Send ${normalizedAmount} ${tokenSymbol}`,
         paymentIntentId: intentId,
-      });
+      }, scope);
       void recordNotification({
         type: 'payment',
         title: 'Payment sent',
@@ -264,13 +285,22 @@ export function useSend() {
         route: '/history',
         data: { txHash: hash, to: toAddress, amount: normalizedAmount, token: tokenSymbol },
         silent: true,
-      });
+      }, scope);
       setStatus('success');
 
       return { txHash: hash, status: 'success' };
     } catch (err: any) {
-      const submittedButUnconfirmed = Boolean(hash) && !isRevertedTransaction(err);
-      const message = compactErrorMessage(err, submittedButUnconfirmed);
+      const uncertain = !hash && !!signedHash;
+      if (uncertain && signedHash) {
+        hash = signedHash;
+        setTxHash(hash);
+      }
+      const submittedButUnconfirmed = uncertain || (Boolean(hash) && !isRevertedTransaction(err));
+      const message = uncertain
+        ? 'Signed, but submission is uncertain. Check ArcScan and both balances before sending again.'
+        : options.vaultMove && submittedButUnconfirmed
+          ? 'Transfer submitted but not verified. Check ArcScan before sending again.'
+          : compactErrorMessage(err, submittedButUnconfirmed);
 
       if (submittedButUnconfirmed && hash) {
         await addPendingTx({
@@ -279,7 +309,7 @@ export function useSend() {
           label: `Send ${normalizedAmount} ${tokenSymbol}`,
           explorerUrl: `${process.env.EXPO_PUBLIC_ARC_EXPLORER ?? ARC_TESTNET_DEFAULTS.EXPLORER_URL}/tx/${hash}`,
           metadata: { to: toAddress, amount: normalizedAmount, token: tokenSymbol, paymentIntentId: intentId },
-        }).catch(() => undefined);
+        }, scope).catch(() => undefined);
         if (intentId) {
           await updatePaymentIntent(intentId, { status: 'pending', txHash: hash }).catch(() => undefined);
           await recordActivity({
@@ -296,14 +326,14 @@ export function useSend() {
             label: `Send ${normalizedAmount} ${tokenSymbol}`,
             paymentIntentId: intentId,
             metadata: { confirmationError: message, senderAddress },
-          }).catch(() => undefined);
+          }, scope).catch(() => undefined);
         }
         setError(message);
         setStatus('pending');
         return { txHash: hash, status: 'pending', error: message };
       }
 
-      if (hash) await markPendingTx(hash, 'failed');
+      if (hash) await markPendingTx(hash, 'failed', scope);
 
       if (intentId) {
         await updatePaymentIntent(intentId, { status: 'failed', txHash: hash ?? undefined, failureReason: message });
@@ -321,7 +351,7 @@ export function useSend() {
           label: `Send ${normalizedAmount} ${tokenSymbol}`,
           paymentIntentId: intentId,
           metadata: { error: message, senderAddress },
-        });
+        }, scope);
       }
 
       void recordNotification({
@@ -331,12 +361,12 @@ export function useSend() {
         route: '/send',
         data: { txHash: hash, to: toAddress, amount: normalizedAmount, token: tokenSymbol },
         silent: true,
-      });
+      }, scope);
       setError(message);
       setStatus('error');
       return { txHash: '', status: 'error', error: message };
     }
-  }, []);
+  }, [expectedSender]);
 
   const sendUsdc = useCallback((toAddress: string, amountStr: string) => sendToken(toAddress, amountStr, { tokenSymbol: 'USDC' }), [sendToken]);
 

@@ -16,9 +16,9 @@ export const ARC_DOCS = {
 
 export const ARC_TESTNET_DEFAULTS = {
   CHAIN_ID: 5042002,
-  RPC_URL: 'https://rpc.testnet.arc.network',
-  WS_URL: 'wss://rpc.testnet.arc.network',
-  EXPLORER_URL: 'https://testnet.arcscan.app',
+  RPC_URL: 'https://rpc.testnet.arc.io',
+  WS_URL: 'wss://rpc.testnet.arc.io',
+  EXPLORER_URL: 'https://explorer.testnet.arc.io',
   FAUCET_URL: 'https://faucet.circle.com',
 } as const;
 
@@ -26,6 +26,7 @@ export function resolveArcTestnetRpcUrl(value?: string) {
   if (!value) return ARC_TESTNET_DEFAULTS.RPC_URL;
   try {
     const url = new URL(value);
+    if (url.hostname === 'rpc.testnet.arc.network') return ARC_TESTNET_DEFAULTS.RPC_URL;
     return url.protocol === 'https:' ? url.toString().replace(/\/$/, '') : ARC_TESTNET_DEFAULTS.RPC_URL;
   } catch {
     return ARC_TESTNET_DEFAULTS.RPC_URL;
@@ -36,6 +37,7 @@ export function resolveArcTestnetWebSocketUrl(value?: string) {
   if (!value) return ARC_TESTNET_DEFAULTS.WS_URL;
   try {
     const url = new URL(value);
+    if (url.hostname === 'rpc.testnet.arc.network') return ARC_TESTNET_DEFAULTS.WS_URL;
     return url.protocol === 'wss:' ? url.toString().replace(/\/$/, '') : ARC_TESTNET_DEFAULTS.WS_URL;
   } catch {
     return ARC_TESTNET_DEFAULTS.WS_URL;

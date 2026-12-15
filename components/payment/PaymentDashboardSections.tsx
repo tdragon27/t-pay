@@ -1,20 +1,12 @@
 ﻿import React from 'react';
-import {
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 
 import { PressScale } from '@/components/ui/PressScale';
 import { Colors, FontFamily, FontSize, Radius } from '@/constants/theme';
 import type { UnifiedActivityItem } from '@/services/activityService';
-import type {
-  ActivePaymentItem,
-  ActivePaymentTone,
-} from '@/utils/paymentDashboard';
+import type { ActivePaymentItem, ActivePaymentTone } from '@/utils/paymentDashboard';
 import { shortenAddress, timeAgo } from '@/utils/format';
 import { safeOpenTx } from '@/utils/safeOpenUrl';
 
@@ -26,9 +18,9 @@ const ACTIVITY_STYLE: Record<
 > = {
   send: { icon: 'arrow-up-outline', color: '#6FA8FF', label: 'Sent' },
   receive: { icon: 'arrow-down-outline', color: Colors.success, label: 'Received' },
-  split_payment: { icon: 'people-outline', color: '#8B79FF', label: 'Split' },
+  split_payment: { icon: 'people-outline', color: '#89E9D7', label: 'Split' },
   merchant_invoice: { icon: 'storefront-outline', color: '#6FA8FF', label: 'Invoice' },
-  fx_swap: { icon: 'swap-horizontal-outline', color: '#8B79FF', label: 'Swap' },
+  fx_swap: { icon: 'swap-horizontal-outline', color: '#89E9D7', label: 'Swap' },
   bridge: { icon: 'git-compare-outline', color: Colors.primary, label: 'Bridge' },
   passport: { icon: 'sparkles-outline', color: '#A8B1FF', label: 'Passport' },
   request: { icon: 'receipt-outline', color: Colors.primary, label: 'Request' },
@@ -44,10 +36,12 @@ function toneColor(tone: ActivePaymentTone) {
 }
 
 function plainAmount(item: UnifiedActivityItem) {
-  return `${item.amount ?? ''} ${item.token ?? 'USDC'}`.trim();
+  return item.amount ? `${item.amount} ${item.token ?? 'USDC'}` : '';
 }
 
 function activityTitle(item: UnifiedActivityItem) {
+  if (item.status !== 'confirmed')
+    return `${ACTIVITY_STYLE[item.type]?.label ?? 'Payment'} ${item.status}`;
   const amount = plainAmount(item);
   if (item.type === 'send') return amount ? `Sent ${amount}` : 'Sent payment';
   if (item.type === 'receive') return amount ? `Received ${amount}` : 'Received payment';
@@ -139,9 +133,7 @@ function ActivePaymentCard({ item }: { item: ActivePaymentItem }) {
               </Text>
             </View>
             <View style={[styles.statusChip, { backgroundColor: `${statusColor}12` }]}>
-              <Text style={[styles.statusText, { color: statusColor }]}>
-                {item.status}
-              </Text>
+              <Text style={[styles.statusText, { color: statusColor }]}>{item.status}</Text>
             </View>
           </View>
 
@@ -196,7 +188,7 @@ function ActivityPreviewRow({ item }: { item: UnifiedActivityItem }) {
       style={styles.activityRowPress}
       onPress={open}
       accessibilityRole="button"
-      accessibilityLabel={activityTitle(item)}
+      accessibilityLabel={`${activityTitle(item)}. ${item.status}`}
     >
       <View style={styles.activityRow}>
         <View style={[styles.activityIcon, { backgroundColor: `${color}12` }]}>
@@ -204,17 +196,46 @@ function ActivityPreviewRow({ item }: { item: UnifiedActivityItem }) {
         </View>
         <View style={styles.activityMeta}>
           <Text style={styles.activityTitle} numberOfLines={1}>
-            {activityTitle(item)}
+            {item.status !== 'confirmed'
+              ? `${config.label} ${item.status}`
+              : item.direction === 'incoming'
+                ? 'Payment received'
+                : item.direction === 'outgoing'
+                  ? 'Payment sent'
+                  : config.label}
           </Text>
           <Text style={styles.activitySub} numberOfLines={1}>
-            {activityContext(item)}
+            {activityContext(item) || timeAgo(item.timestamp)}
           </Text>
         </View>
         <View style={styles.activityRight}>
-          <Text style={styles.activityTime}>{timeAgo(item.timestamp)}</Text>
-          {item.status === 'pending' || item.status === 'failed' ? (
-            <Text style={[styles.activityStatus, { color }]}>{item.status}</Text>
-          ) : null}
+          <Text
+            style={[
+              styles.activityAmount,
+              {
+                color:
+                  item.status === 'confirmed' && item.direction === 'incoming'
+                    ? Colors.success
+                    : Colors.text1,
+              },
+            ]}
+          >
+            {plainAmount(item)}
+          </Text>
+          <Text
+            style={[
+              styles.activityStatus,
+              { color: item.status === 'confirmed' ? Colors.text2 : color },
+            ]}
+          >
+            {item.status === 'confirmed'
+              ? 'Confirmed'
+              : item.status === 'failed'
+                ? 'Failed'
+                : item.status === 'cancelled'
+                  ? 'Cancelled'
+                  : 'Pending'}
+          </Text>
         </View>
       </View>
     </PressScale>
@@ -309,12 +330,12 @@ export function LatestActivityPreview({
   loading?: boolean;
 }) {
   const router = useRouter();
-  const latest = items.slice(0, 1);
+  const latest = items.slice(0, 3);
 
   return (
     <View style={styles.section}>
       <SectionHeader
-        title="Latest Activity"
+        title="Recent activity"
         action="View all"
         onAction={() => router.push('/history' as any)}
       />
@@ -336,7 +357,9 @@ export function LatestActivityPreview({
         </View>
       ) : (
         <View style={styles.activityPanel}>
-          <ActivityPreviewRow item={latest[0]} />
+          {latest.map((item) => (
+            <ActivityPreviewRow key={item.id} item={item} />
+          ))}
         </View>
       )}
     </View>
@@ -499,7 +522,12 @@ const styles = StyleSheet.create({
   },
   emptyCopy: { flex: 1 },
   emptyTitle: { color: Colors.text1, fontFamily: FontFamily.bodySemiBold, fontSize: FontSize.sm },
-  emptyText: { color: Colors.text3, fontFamily: FontFamily.body, fontSize: FontSize.xs, marginTop: 2 },
+  emptyText: {
+    color: Colors.text3,
+    fontFamily: FontFamily.body,
+    fontSize: FontSize.xs,
+    marginTop: 2,
+  },
   emptyActions: { flexDirection: 'row', gap: 8, marginTop: 12 },
   emptyAction: {
     flex: 1,
@@ -520,24 +548,20 @@ const styles = StyleSheet.create({
     fontSize: FontSize.xs,
     fontFamily: FontFamily.bodySemiBold,
   },
-  activityPanel: {
-    overflow: 'hidden',
-    borderRadius: Radius.lg,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
+  activityPanel: { gap: 0 },
   activityRowPress: { borderRadius: Radius.lg },
   activityRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 11,
-    padding: 13,
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
   },
   activityIcon: {
     width: 38,
     height: 38,
-    borderRadius: 12,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -553,12 +577,11 @@ const styles = StyleSheet.create({
     fontFamily: FontFamily.body,
     marginTop: 3,
   },
-  activityRight: { alignItems: 'flex-end', gap: 3 },
-  activityTime: { color: Colors.text3, fontFamily: FontFamily.body, fontSize: 10 },
+  activityRight: { alignItems: 'flex-end', gap: 4, maxWidth: '48%' },
+  activityAmount: { fontFamily: FontFamily.mono, fontSize: 12, textAlign: 'right' },
   activityStatus: {
-    fontSize: 9,
-    fontFamily: FontFamily.bodySemiBold,
-    textTransform: 'uppercase',
+    fontSize: 11,
+    fontFamily: FontFamily.body,
   },
   activityEmpty: {
     minHeight: 62,
@@ -569,7 +592,10 @@ const styles = StyleSheet.create({
     borderRadius: Radius.lg,
     backgroundColor: Colors.surface,
   },
-  activityEmptyText: { flex: 1, color: Colors.text3, fontFamily: FontFamily.body, fontSize: FontSize.sm },
+  activityEmptyText: {
+    flex: 1,
+    color: Colors.text3,
+    fontFamily: FontFamily.body,
+    fontSize: FontSize.sm,
+  },
 });
-
-

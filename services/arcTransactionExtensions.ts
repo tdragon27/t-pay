@@ -102,10 +102,10 @@ function requireByteLength(value: string, maxBytes: number, label: string) {
   return encoded;
 }
 
-async function requireWallet() {
+async function requireWallet(expectedSender: Address | null) {
   const unlocked = await ensureCriticalAuth();
   if (!unlocked) throw new Error('Unlock T Pay before continuing.');
-  const privateKey = await loadPrivateKey();
+  const privateKey = await loadPrivateKey(expectedSender);
   if (!privateKey) throw new Error('Wallet not found. Create or import a wallet first.');
   const walletClient = createArcWalletClient(privateKey);
   const account = walletClient.account;
@@ -140,6 +140,7 @@ function verifyTransferEvent(input: {
 }
 
 export async function submitArcMemoTransfer(input: {
+  expectedSender: Address | null;
   recipient: string;
   amount: string;
   tokenSymbol: SupportedArcTokenSymbol;
@@ -159,7 +160,7 @@ export async function submitArcMemoTransfer(input: {
   const amountRaw = parseUnits(input.amount.trim().replace(',', '.'), token.decimals);
   if (amountRaw <= 0n) throw new Error('Amount must be greater than zero.');
 
-  const { walletClient, account } = await requireWallet();
+  const { walletClient, account } = await requireWallet(input.expectedSender);
   const publicClient = getPublicClient();
   const recipient = getAddress(input.recipient);
   const memoAddress = getAddress(ARC_OFFICIAL_CONTRACTS.MEMO);
@@ -258,6 +259,7 @@ export interface BatchUsdcRecipient {
 }
 
 export async function submitArcBatchUsdc(input: {
+  expectedSender: Address | null;
   recipients: BatchUsdcRecipient[];
   onSubmitted?: SubmittedCallback;
 }): Promise<ArcSubmittedTransaction & { totalRaw: bigint; recipientCount: number }> {
@@ -277,7 +279,7 @@ export async function submitArcBatchUsdc(input: {
   });
   const totalRaw = recipients.reduce((total, row) => total + row.amountRaw, 0n);
 
-  const { walletClient, account } = await requireWallet();
+  const { walletClient, account } = await requireWallet(input.expectedSender);
   const publicClient = getPublicClient();
   const usdcAddress = getAddress(ARC_OFFICIAL_CONTRACTS.USDC_ERC20);
   const multicallAddress = getAddress(ARC_OFFICIAL_CONTRACTS.MULTICALL3_FROM);

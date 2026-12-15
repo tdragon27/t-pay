@@ -134,8 +134,8 @@ function TemplateCard({ tpl, onRun, isRunning }: {
       </View>
       <View style={styles.templateActions}>
         {tpl.tasks.map((t, i) => (
-          <View key={i} style={[styles.templateTag, { backgroundColor: t.type === 'faucet' ? '#8B79FF20' : t.type === 'bridge' ? '#FFB54720' : '#00D4FF20' }]}>
-            <Text style={[styles.templateTagText, { color: t.type === 'faucet' ? '#8B79FF' : t.type === 'bridge' ? '#FFB547' : Colors.primary }]}>
+          <View key={i} style={[styles.templateTag, { backgroundColor: t.type === 'faucet' ? '#89E9D720' : t.type === 'bridge' ? '#FFB54720' : '#6CF4D520' }]}>
+            <Text style={[styles.templateTagText, { color: t.type === 'faucet' ? '#89E9D7' : t.type === 'bridge' ? '#FFB547' : Colors.primary }]}>
               {t.type}
             </Text>
           </View>

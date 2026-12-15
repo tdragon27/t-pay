@@ -424,8 +424,8 @@ test('AutoFlow cannot sign send or bridge tasks without individual review', () =
 
 test('Arc Testnet RPC resolver rejects plaintext and malformed endpoints', () => {
   assert.equal(resolveArcTestnetRpcUrl('https://rpc.example.com/'), 'https://rpc.example.com');
-  assert.equal(resolveArcTestnetRpcUrl('http://rpc.example.com'), 'https://rpc.testnet.arc.network');
-  assert.equal(resolveArcTestnetRpcUrl('not-a-url'), 'https://rpc.testnet.arc.network');
+  assert.equal(resolveArcTestnetRpcUrl('http://rpc.example.com'), 'https://rpc.testnet.arc.io');
+  assert.equal(resolveArcTestnetRpcUrl('not-a-url'), 'https://rpc.testnet.arc.io');
 });
 
 test('payment intent amount normalization preserves token precision', () => {

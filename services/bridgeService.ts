@@ -1,3 +1,5 @@
+import { walletScope } from '@/utils/walletScope';
+import { useWalletStore } from '@/store/walletStore';
 // services/bridgeService.ts - App Kit bridge job tracker
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { type Hex } from 'viem';
@@ -12,6 +14,8 @@ export type BridgeStatus =
   | 'idle' | 'signing' | 'burning' | 'attesting' | 'minting' | 'success' | 'failed' | 'recovery_required';
 
 export interface BridgeJob {
+  owner?: string;
+  scope?: string;
   id:           string;
   fromChainId:  number;
   toChain:      BridgeChain;
@@ -44,20 +48,21 @@ function makeJobId(): string {
 }
 
 
-async function loadJobs(): Promise<BridgeJob[]> {
+async function loadJobs(scope = walletScope()): Promise<BridgeJob[]> {
   try {
-    const raw = await AsyncStorage.getItem(STORAGE_KEY);
+    const raw = await AsyncStorage.getItem(STORAGE_KEY + scope);
     return raw ? (JSON.parse(raw) as BridgeJob[]) : [];
   } catch { return []; }
 }
 
 async function saveJob(job: BridgeJob): Promise<void> {
   try {
-    const jobs  = await loadJobs();
+    const scope = job.scope ?? walletScope();
+    const jobs  = await loadJobs(scope);
     const index = jobs.findIndex((j) => j.id === job.id);
     if (index >= 0) jobs[index] = job;
     else jobs.unshift(job);
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(jobs.slice(0, 50)));
+    await AsyncStorage.setItem(STORAGE_KEY + scope, JSON.stringify(jobs.slice(0, 50)));
   } catch {}
 }
 
@@ -99,7 +104,10 @@ class BridgeService {
     destAddress: string,
     onStatus?:   BridgeStatusListener,
   ): Promise<BridgeJob> {
+    const owner = useWalletStore.getState().address;
+    if (!owner) throw new Error('Open your wallet first.');
     let job: BridgeJob = {
+      owner, scope: walletScope(),
       id:          makeJobId(),
       fromChainId: ARC_TESTNET_DEFAULTS.CHAIN_ID,
       toChain,
@@ -128,7 +136,7 @@ class BridgeService {
     try {
       job = await this.update(job, { status: 'signing' });
 
-      const pk = await loadPrivateKey();
+      const pk = await loadPrivateKey(owner);
       if (!pk) throw new Error('Wallet not found. Please re-import your wallet.');
       if (timedOut) return job;
 

@@ -1,6 +1,7 @@
 import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { PressScale } from '@/components/ui/PressScale';
 
 import { Colors, FontFamily, FontSize, Radius, Spacing } from '@/constants/theme';
 import type { MerchantInvoice, MerchantInvoiceStatus } from '@/services/merchantService';
@@ -9,8 +10,8 @@ import { shortenAddress } from '@/utils/format';
 type MerchantPaymentRowVariant = 'pending' | 'received' | 'history';
 
 const STATUS_COPY: Record<MerchantInvoiceStatus, string> = {
-  open: 'Pending',
-  paid: 'Received',
+  open: 'Awaiting',
+  paid: 'Confirmed',
   expired: 'Expired',
   cancelled: 'Cancelled',
 };
@@ -37,7 +38,8 @@ function formatRelativeTime(timestamp?: number) {
   const suffix = deltaMs >= 0 ? 'from now' : 'ago';
   if (absoluteMs < 60_000) return deltaMs >= 0 ? 'in under a minute' : 'just now';
   if (absoluteMs < 3_600_000) return `${Math.max(1, Math.round(absoluteMs / 60_000))}m ${suffix}`;
-  if (absoluteMs < 86_400_000) return `${Math.max(1, Math.round(absoluteMs / 3_600_000))}h ${suffix}`;
+  if (absoluteMs < 86_400_000)
+    return `${Math.max(1, Math.round(absoluteMs / 3_600_000))}h ${suffix}`;
   return date.toLocaleDateString();
 }
 
@@ -55,22 +57,23 @@ export function MerchantPaymentRow({
   variant?: MerchantPaymentRowVariant;
 }) {
   const accent = statusColor(invoice.status);
-  const timestamp = variant === 'received'
-    ? invoice.paidAt ?? invoice.blockTimestamp ?? invoice.updatedAt
-    : invoice.createdAt;
-  const secondary = variant === 'pending'
-    ? `Created ${formatRelativeTime(timestamp)} · Expires ${formatRelativeTime(invoice.expiresAt)}`
-    : variant === 'received'
-      ? `${invoice.payerAddress ? `From ${shortenAddress(invoice.payerAddress, 5)}` : 'Payer unavailable'} · ${formatRelativeTime(timestamp)}`
-      : formatRelativeTime(timestamp);
+  const timestamp =
+    variant === 'received'
+      ? (invoice.paidAt ?? invoice.blockTimestamp ?? invoice.updatedAt)
+      : invoice.createdAt;
+  const secondary =
+    variant === 'pending'
+      ? `Expires ${formatRelativeTime(invoice.expiresAt)}`
+      : variant === 'received'
+        ? `${invoice.payerAddress ? `From ${shortenAddress(invoice.payerAddress, 5)}` : 'Payer unavailable'} · ${formatRelativeTime(timestamp)}`
+        : formatRelativeTime(timestamp);
 
   return (
-    <TouchableOpacity
-      style={styles.row}
-      activeOpacity={0.78}
+    <PressScale
+      contentStyle={styles.row}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`Open ${invoice.label || 'payment request'}`}
+      accessibilityLabel={`${invoice.label || 'Payment request'}. ${invoice.amount} ${invoice.tokenSymbol}. ${STATUS_COPY[invoice.status]}`}
     >
       <View style={[styles.icon, { backgroundColor: `${accent}14` }]}>
         <Ionicons
@@ -80,17 +83,20 @@ export function MerchantPaymentRow({
         />
       </View>
       <View style={styles.copy}>
-        <View style={styles.titleRow}>
-          <Text style={styles.title} numberOfLines={1}>{invoice.label || 'Payment request'}</Text>
-          <View style={[styles.badge, { backgroundColor: `${accent}14` }]}>
-            <Text style={[styles.badgeText, { color: accent }]}>{STATUS_COPY[invoice.status]}</Text>
-          </View>
-        </View>
-        <Text style={styles.amount}>{invoice.amount || '0'} {invoice.tokenSymbol}</Text>
-        <Text style={styles.meta} numberOfLines={1}>{secondary}</Text>
+        <Text style={styles.title} numberOfLines={1}>
+          {invoice.label || 'Payment request'}
+        </Text>
+        <Text style={styles.meta} numberOfLines={1}>
+          {secondary}
+        </Text>
       </View>
-      <Ionicons name="chevron-forward" size={18} color={Colors.text3} />
-    </TouchableOpacity>
+      <View style={styles.amountCopy}>
+        <Text style={styles.amount}>
+          {invoice.amount || '0'} {invoice.tokenSymbol}
+        </Text>
+        <Text style={[styles.badgeText, { color: accent }]}>{STATUS_COPY[invoice.status]}</Text>
+      </View>
+    </PressScale>
   );
 }
 
@@ -104,27 +110,25 @@ const styles = StyleSheet.create({
     borderBottomColor: Colors.border,
   },
   icon: {
-    width: 40,
-    height: 40,
-    borderRadius: Radius.md,
+    width: 36,
+    height: 36,
+    borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  copy: { flex: 1, gap: 3 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  copy: { flex: 1, minWidth: 0, gap: 5 },
+  amountCopy: { alignItems: 'flex-end', maxWidth: '48%', gap: 5 },
   title: {
-    flex: 1,
     color: Colors.text1,
     fontSize: FontSize.sm,
     fontFamily: FontFamily.bodySemiBold,
   },
   amount: {
     color: Colors.text1,
-    fontSize: FontSize.md,
+    fontSize: 12,
     fontFamily: FontFamily.mono,
-    fontWeight: '700',
+    textAlign: 'right',
   },
   meta: { color: Colors.text3, fontSize: FontSize.xs, fontFamily: FontFamily.body },
-  badge: { borderRadius: Radius.full, paddingHorizontal: 8, paddingVertical: 4 },
-  badgeText: { fontSize: 10, fontFamily: FontFamily.bodySemiBold },
+  badgeText: { fontSize: 11, fontFamily: FontFamily.body },
 });

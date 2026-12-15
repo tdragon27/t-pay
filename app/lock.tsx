@@ -135,7 +135,7 @@ export default function LockScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.bg },
   content: { flex: 1, justifyContent: 'center', padding: Spacing.lg, gap: Spacing.md },
-  lockIcon: { width: 76, height: 76, borderRadius: 28, alignSelf: 'center', alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primaryGlow, borderWidth: 1, borderColor: 'rgba(0,212,255,0.28)' },
+  lockIcon: { width: 76, height: 76, borderRadius: 28, alignSelf: 'center', alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primaryGlow, borderWidth: 1, borderColor: 'rgba(108,244,213,0.28)' },
   title: { color: Colors.text1, fontSize: 32, fontWeight: '800', letterSpacing: -0.8, textAlign: 'center' },
   subtitle: { color: Colors.text2, fontSize: FontSize.md, lineHeight: 22, textAlign: 'center' },
   pinPanel: { borderRadius: Radius.xl, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, padding: Spacing.lg, alignItems: 'center', gap: Spacing.sm },

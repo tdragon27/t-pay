@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { AppState, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import Svg, { Rect } from 'react-native-svg';
 import Animated, {
   Easing,
@@ -37,11 +37,9 @@ const INTENSITY = {
 } as const;
 
 const COMET_LAYERS = [
-  { lengthRatio: 0.28, strokeWidth: 7, opacity: 0.05, color: '#39D8FF' },
-  { lengthRatio: 0.23, strokeWidth: 5.5, opacity: 0.09, color: '#45DCFF' },
-  { lengthRatio: 0.19, strokeWidth: 4, opacity: 0.16, color: '#63E3FF' },
-  { lengthRatio: 0.15, strokeWidth: 3, opacity: 0.28, color: '#8EEBFF' },
-  { lengthRatio: 0.1, strokeWidth: 2, opacity: 0.85, color: '#D2F7FF' },
+  { lengthRatio: 0.12, strokeWidth: 3, opacity: 0.07, color: '#6CF4D5' },
+  { lengthRatio: 0.08, strokeWidth: 2, opacity: 0.18, color: '#6CF4D5' },
+  { lengthRatio: 0.035, strokeWidth: 1, opacity: 0.7, color: '#9DFFE5' },
 ] as const;
 
 const MAX_GLOW_STROKE_WIDTH = COMET_LAYERS[0].strokeWidth;
@@ -100,11 +98,20 @@ function CometLayer({
 
 export function AnimatedGlassBorder({
   borderRadius,
-  duration = 3400,
+  duration = 8000,
   enabled = true,
   intensity = 'subtle',
 }: AnimatedGlassBorderProps) {
   const reduceMotion = useReducedMotion();
+  const [appActive, setAppActive] = useState(
+    AppState.currentState !== 'background' && AppState.currentState !== 'inactive',
+  );
+  useEffect(() => {
+    const listener = AppState.addEventListener('change', (state) =>
+      setAppActive(state === 'active'),
+    );
+    return () => listener.remove();
+  }, []);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const offset = useSharedValue(0);
   const config = INTENSITY[intensity];
@@ -112,7 +119,10 @@ export function AnimatedGlassBorder({
   const onLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
     setSize((current) => {
-      if (Math.round(current.width) === Math.round(width) && Math.round(current.height) === Math.round(height)) {
+      if (
+        Math.round(current.width) === Math.round(width) &&
+        Math.round(current.height) === Math.round(height)
+      ) {
         return current;
       }
       return { width, height };
@@ -128,14 +138,9 @@ export function AnimatedGlassBorder({
     const pathHeight = Math.max(0, height - inset * 2);
     if (pathWidth <= 0 || pathHeight <= 0) return null;
 
-    const radius = Math.max(
-      0,
-      Math.min(borderRadius - inset, pathWidth / 2, pathHeight / 2),
-    );
+    const radius = Math.max(0, Math.min(borderRadius - inset, pathWidth / 2, pathHeight / 2));
     const perimeter =
-      2 * (pathWidth - 2 * radius) +
-      2 * (pathHeight - 2 * radius) +
-      2 * Math.PI * radius;
+      2 * (pathWidth - 2 * radius) + 2 * (pathHeight - 2 * radius) + 2 * Math.PI * radius;
 
     return {
       width,
@@ -149,7 +154,7 @@ export function AnimatedGlassBorder({
   }, [borderRadius, size.height, size.width]);
 
   useEffect(() => {
-    if (!enabled || reduceMotion || !metrics) {
+    if (!enabled || !appActive || reduceMotion || !metrics) {
       cancelAnimation(offset);
       offset.value = 0;
       return undefined;
@@ -161,9 +166,9 @@ export function AnimatedGlassBorder({
       false,
     );
     return () => cancelAnimation(offset);
-  }, [duration, enabled, metrics, offset, reduceMotion]);
+  }, [appActive, duration, enabled, metrics, offset, reduceMotion]);
 
-  const shouldAnimate = enabled && !reduceMotion && metrics;
+  const shouldAnimate = enabled && appActive && !reduceMotion && metrics;
 
   return (
     <View style={StyleSheet.absoluteFill} onLayout={onLayout} pointerEvents="none">

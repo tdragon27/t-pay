@@ -1,10 +1,13 @@
 ﻿import { AppKit, type BridgeResult, type BridgeStep, type GetBalancesResult, type SwapEstimate, type SwapResult } from '@circle-fin/app-kit';
 import { ArbitrumSepolia, ArcTestnet, BaseSepolia, EthereumSepolia, PolygonAmoy } from '@circle-fin/app-kit/chains';
 import { ViemAdapter } from '@circle-fin/adapter-viem-v2';
-import { createPublicClient, createWalletClient, formatUnits, http, parseUnits, type Chain, type Hex } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
+import { createPublicClient, createWalletClient, fallback, formatUnits, http, isAddress, type Chain, type Hex } from 'viem';
+import { signingAccount } from '@/lib/signingAccount';
+import { authorizeSigner } from '@/lib/wallet';
+import { bridgeAmounts, bridgeAmount } from '@/utils/bridgeChecks';
+import { getArcRpcUrls } from '@/lib/viemClient';
 import { Platform } from 'react-native';
-import { ARC_TESTNET_DEFAULTS, arcTestnet, BRIDGE_CHAINS, type BridgeChain, type FxTokenSymbol } from '@/constants/chains';
+import { arcTestnet, BRIDGE_CHAINS, type BridgeChain, type FxTokenSymbol } from '@/constants/chains';
 
 // Arc docs used:
 // - https://docs.arc.io/llms.txt
@@ -24,6 +27,10 @@ type AppKitChainName =
   | 'Polygon_Amoy_Testnet';
 
 export interface BridgeQuote {
+  from: string;
+  to: string;
+  expiresAt: number;
+  gas: { step: string; chain: string; amount: string | null; token: string }[];
   sourceChainId: number;
   destinationChainId: number;
   amountIn: bigint;
@@ -43,14 +50,10 @@ export interface BridgeStatus {
 
 export interface AppKitSwapQuote {
   estimate: SwapEstimate;
-  expectedOut: string;
-  minOut: string;
-  fee: string;
 }
 
 export interface AppKitSwapExecution {
   txHash: string;
-  amountOut?: string;
   result: SwapResult;
 }
 
@@ -107,12 +110,16 @@ class ReactNativePrivateKeyViemAdapter extends ViemAdapter<any> {
   }
 }
 
-function rpcForViemChain(chain: Chain) {
-  if (chain.id === arcTestnet.id) {
-    return process.env.EXPO_PUBLIC_ARC_RPC_URL ?? ARC_TESTNET_DEFAULTS.RPC_URL;
+function appKitTransport(chain: Chain, readOnly: boolean) {
+  if (chain.id === arcTestnet.id && readOnly) {
+    return fallback(getArcRpcUrls().map(url => http(url, { timeout: 3_000, retryCount: 0 })), {
+      rank: false, retryCount: 0,
+    });
   }
-
-  return chain.rpcUrls?.default?.http?.[0] ?? chain.rpcUrls?.public?.http?.[0] ?? ARC_TESTNET_DEFAULTS.RPC_URL;
+  const url = chain.id === arcTestnet.id ? arcTestnet.rpcUrls.default.http[0] : chain.rpcUrls.default.http[0];
+  if (!url) throw new Error('RPC not configured for this chain.');
+  // Only read calls fail over. An uncertain broadcast must not trigger another submission.
+  return http(url, { timeout: readOnly ? 10_000 : 15_000, retryCount: readOnly ? 1 : 0 });
 }
 
 export function getAppKitKey() {
@@ -139,28 +146,22 @@ export function getAppKit() {
 }
 
 export function createArcAppKitAdapter(privateKey: string) {
-  const account = privateKeyToAccount(normalizePrivateKey(privateKey));
+  return appKitAdapter(signingAccount(normalizePrivateKey(privateKey), authorizeSigner));
+}
 
+function appKitAdapter(account: Hex | ReturnType<typeof signingAccount>) {
   return new ReactNativePrivateKeyViemAdapter(
     {
       getPublicClient: ({ chain }) =>
         createPublicClient({
           chain,
-          transport: http(rpcForViemChain(chain), {
-            timeout: 10_000,
-            retryCount: 2,
-            retryDelay: 1_000,
-          }),
+          transport: appKitTransport(chain, true),
         }),
       getWalletClient: ({ chain }) =>
         createWalletClient({
           account,
           chain,
-          transport: http(rpcForViemChain(chain), {
-            timeout: 15_000,
-            retryCount: 2,
-            retryDelay: 1_000,
-          }),
+          transport: appKitTransport(chain, false),
         }),
     },
     {
@@ -246,6 +247,7 @@ export interface GenericBridgeQuoteInput {
   sourceChainId: number;
   destinationChainId: number;
   amountUsdc: bigint;
+  sourceAddress?: Hex;
   privateKey?: string;
   destinationAddress?: string;
 }
@@ -264,13 +266,13 @@ export async function getUsdcBridgeQuote(input: GenericBridgeQuoteInput): Promis
     throw new Error('Source and destination chains must be different.');
   }
 
-  if (!input.privateKey) {
-    throw new Error('Wallet not found. App Kit bridge quotes require a real wallet signer.');
+  if (!input.privateKey && (!input.sourceAddress || !isAddress(input.sourceAddress))) {
+    throw new Error('Open a wallet to get a bridge quote.');
   }
 
   try {
     const kit = getAppKit();
-    const adapter = createArcAppKitAdapter(input.privateKey);
+    const adapter = input.sourceAddress ? appKitAdapter(input.sourceAddress) : createArcAppKitAdapter(input.privateKey!);
     const sourceChain = appKitChainNameForChainId(input.sourceChainId);
     const destinationChain = appKitChainNameForChainId(input.destinationChainId);
     const amount = formatUnits(input.amountUsdc, 6);
@@ -282,17 +284,25 @@ export async function getUsdcBridgeQuote(input: GenericBridgeQuoteInput): Promis
       token: 'USDC',
     });
 
-    const feeUsd = sumAppKitFees([...(estimate.fees ?? []), ...((estimate as any).gasFees ?? [])]);
-    const feeRaw = parseUnits(feeUsd, 6);
+    const from = estimate.source.address;
+    const to = estimate.destination.recipientAddress ?? estimate.destination.address;
+    if (estimate.token !== 'USDC' || bridgeAmount(estimate.amount) !== input.amountUsdc ||
+        estimate.source.chain !== sourceChain || estimate.destination.chain !== destinationChain ||
+        (input.sourceAddress && from.toLowerCase() !== input.sourceAddress.toLowerCase()) ||
+        (input.destinationAddress && to.toLowerCase() !== input.destinationAddress.toLowerCase())) {
+      throw new Error('Bridge details changed. Request another quote.');
+    }
 
     return {
+      from, to, expiresAt: Date.now() + 90_000,
+      gas: estimate.gasFees.map(item => ({
+        step: item.name, chain: item.blockchain, amount: item.fees?.fee ?? null, token: item.token,
+      })),
       sourceChainId: input.sourceChainId,
       destinationChainId: input.destinationChainId,
       amountIn: input.amountUsdc,
-      amountOut: input.amountUsdc > feeRaw ? input.amountUsdc - feeRaw : input.amountUsdc,
+      ...bridgeAmounts(input.amountUsdc, estimate.fees),
       estimatedTimeSeconds: estimatedBridgeSeconds(input.destinationChainId),
-      fee: feeRaw,
-      feeUsd,
       source: 'APP_KIT',
     };
   } catch (error) {
@@ -353,11 +363,7 @@ export async function bridgeUsdcWithAppKit(input: GenericBridgeExecutionInput): 
     message: result.state,
   });
 
-  if (result.state === 'error') {
-    const failedStep = result.steps.find((step) => step.state === 'error');
-    throw new Error(failedStep?.errorMessage ?? 'App Kit bridge failed.');
-  }
-
+  // A source burn may already exist even if destination minting failed.
   return sourceTxHash;
 }
 
@@ -415,7 +421,7 @@ export async function getBridgeStatus(sourceTxHash: string): Promise<BridgeStatu
 }
 
 export async function estimateArcStableSwapWithAppKit(input: {
-  privateKey: string;
+  address: Hex;
   fromSymbol: FxTokenSymbol;
   toSymbol: FxTokenSymbol;
   amount: string;
@@ -427,7 +433,7 @@ export async function estimateArcStableSwapWithAppKit(input: {
 
   try {
     const kit = getAppKit();
-    const adapter = createArcAppKitAdapter(input.privateKey);
+    const adapter = appKitAdapter(input.address);
     const estimate = await kit.estimateSwap({
       from: { adapter, chain: 'Arc_Testnet' },
       tokenIn: input.fromSymbol,
@@ -439,12 +445,7 @@ export async function estimateArcStableSwapWithAppKit(input: {
       },
     });
 
-    return {
-      estimate,
-      expectedOut: estimate.estimatedOutput.amount,
-      minOut: estimate.stopLimit.amount,
-      fee: sumAppKitFees(estimate.fees),
-    };
+    return { estimate };
   } catch (error) {
     console.warn('[arcAppKit] swap estimate failed:', compactError(error));
     throw error;
@@ -457,6 +458,7 @@ export async function executeArcStableSwapWithAppKit(input: {
   toSymbol: FxTokenSymbol;
   amount: string;
   slippageBps: number;
+  stopLimit: string;
 }): Promise<AppKitSwapExecution> {
   if (!isArcAppKitSwapAvailable(input.fromSymbol, input.toSymbol)) {
     throw new Error(`App Kit swap route ${input.fromSymbol} -> ${input.toSymbol} is not configured.`);
@@ -474,6 +476,7 @@ export async function executeArcStableSwapWithAppKit(input: {
       config: {
         kitKey: requireAppKitKey(),
         slippageBps: input.slippageBps,
+        stopLimit: input.stopLimit,
       },
     });
   } catch (error) {
@@ -487,7 +490,6 @@ export async function executeArcStableSwapWithAppKit(input: {
 
   return {
     txHash: result.txHash,
-    amountOut: result.amountOut,
     result,
   };
 }
@@ -586,19 +588,13 @@ function estimatedBridgeSeconds(destinationChainId: number) {
   }
 }
 
-function sumAppKitFees(fees: ReadonlyArray<{ amount: string | null }> | undefined) {
-  const total = (fees ?? []).reduce((sum, fee) => sum + Number(fee.amount ?? 0), 0);
-  return total.toFixed(6).replace(/\.?0+$/, '') || '0';
-}
-
 function extractTxHashFromStep(step: BridgeStep | undefined) {
   return step?.txHash;
 }
 
 function extractBridgeSourceTxHash(result: BridgeResult) {
   return (
-    findStepTxHash(result.steps, ['burn', 'source', 'deposit', 'send']) ??
-    result.steps.find((step) => step.txHash)?.txHash
+    findStepTxHash(result.steps, ['burn', 'deposit', 'send'])
   );
 }
 

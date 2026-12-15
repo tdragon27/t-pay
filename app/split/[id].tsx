@@ -274,7 +274,7 @@ const styles = StyleSheet.create({
   metricValue: { color: Colors.text1, fontSize: FontSize.sm, fontWeight: '900', marginTop: 5 },
   qrCard: { gap: Spacing.md, alignItems: 'stretch' },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  sectionIcon: { width: 38, height: 38, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primaryGlow, borderWidth: 1, borderColor: 'rgba(0,212,255,0.2)' },
+  sectionIcon: { width: 38, height: 38, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primaryGlow, borderWidth: 1, borderColor: 'rgba(108,244,213,0.2)' },
   sectionTitle: { color: Colors.text1, fontSize: FontSize.md, fontWeight: '900' },
   sectionSub: { color: Colors.text2, fontSize: FontSize.xs, marginTop: 3 },
   qrShell: { alignSelf: 'center', padding: 18, borderRadius: 28, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border },

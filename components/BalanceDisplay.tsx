@@ -60,7 +60,7 @@ export function BalanceDisplay() {
   return (
     <Animated.View style={[styles.container, cardStyle]}>
       <LinearGradient
-        colors={['#14142280', '#0A0A0F80']}
+        colors={['#0C382F80', '#00171380']}
         style={styles.gradient}
       >
         {/* Network badge */}
@@ -114,7 +114,7 @@ const styles = StyleSheet.create({
     borderRadius: Radius.xl,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: '#2A2A3A',
+    borderColor: '#205248',
     marginHorizontal: Spacing.md,
   },
   gradient: {

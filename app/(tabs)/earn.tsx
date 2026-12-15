@@ -43,7 +43,7 @@ const EARN_ACTIONS: EarnAction[] = [
     title: 'Swap stablecoins',
     subtitle: 'Practice protected FX routes for configured Arc Testnet rails.',
     icon: 'repeat-outline',
-    accent: '#8B79FF',
+    accent: '#89E9D7',
     route: '/fx',
   },
   {
@@ -160,7 +160,7 @@ export default function EarnScreen() {
           </View>
         </View>
 
-        <LinearGradient colors={['#13283E', '#10182A', '#0A0A0F']} style={styles.hero}>
+        <LinearGradient colors={['#0C382F', '#042922', '#001713']} style={styles.hero}>
           <View style={styles.heroTop}>
             <View>
               <Text style={styles.heroLabel}>Activity score</Text>
@@ -250,18 +250,18 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   kicker: { color: Colors.text3, fontSize: FontSize.xs, textTransform: 'uppercase', letterSpacing: 1.2, fontWeight: '800' },
   title: { color: Colors.text1, fontSize: 34, fontWeight: '800', letterSpacing: -1 },
-  walletChip: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 11, paddingVertical: 8, borderRadius: Radius.full, backgroundColor: Colors.primaryGlow, borderWidth: 1, borderColor: 'rgba(0,212,255,0.24)' },
+  walletChip: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 11, paddingVertical: 8, borderRadius: Radius.full, backgroundColor: Colors.primaryGlow, borderWidth: 1, borderColor: 'rgba(108,244,213,0.24)' },
   walletChipText: { color: Colors.primary, fontSize: FontSize.xs, fontWeight: '800' },
-  hero: { borderRadius: 30, padding: Spacing.lg, borderWidth: 1, borderColor: 'rgba(0,212,255,0.2)', overflow: 'hidden', gap: Spacing.md },
+  hero: { borderRadius: 30, padding: Spacing.lg, borderWidth: 1, borderColor: 'rgba(108,244,213,0.2)', overflow: 'hidden', gap: Spacing.md },
   heroTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 },
   heroLabel: { color: Colors.text2, fontSize: FontSize.sm, fontWeight: '800' },
   points: { color: Colors.white, fontSize: 48, lineHeight: 54, fontWeight: '800', letterSpacing: -1.7, marginTop: 2 },
-  levelPill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 7, borderRadius: Radius.full, backgroundColor: Colors.primaryGlow, borderWidth: 1, borderColor: 'rgba(0,212,255,0.25)' },
+  levelPill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 7, borderRadius: Radius.full, backgroundColor: Colors.primaryGlow, borderWidth: 1, borderColor: 'rgba(108,244,213,0.25)' },
   levelText: { color: Colors.primary, fontSize: FontSize.xs, fontWeight: '800' },
   heroSub: { color: Colors.text2, fontSize: FontSize.sm, lineHeight: 20 },
   progressShell: { height: 8, borderRadius: Radius.full, backgroundColor: 'rgba(255,255,255,0.08)', overflow: 'hidden' },
   progressFill: { height: '100%', borderRadius: Radius.full, backgroundColor: Colors.primary },
-  heroStats: { flexDirection: 'row', alignItems: 'center', padding: Spacing.md, borderRadius: Radius.lg, backgroundColor: 'rgba(10,10,15,0.42)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
+  heroStats: { flexDirection: 'row', alignItems: 'center', padding: Spacing.md, borderRadius: Radius.lg, backgroundColor: 'rgba(0,23,19,0.42)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
   heroStat: { flex: 1, alignItems: 'center', gap: 4 },
   heroDivider: { width: 1, height: 34, backgroundColor: 'rgba(255,255,255,0.08)' },
   statValue: { color: Colors.text1, fontSize: FontSize.md, fontWeight: '800', textAlign: 'center' },
@@ -278,7 +278,7 @@ const styles = StyleSheet.create({
   taskTextDone: { color: Colors.text1 },
   badgeGrid: { gap: 8 },
   badgePill: { flexDirection: 'row', alignItems: 'center', gap: 9, padding: 11, borderRadius: Radius.lg, backgroundColor: 'rgba(255,255,255,0.04)', borderWidth: 1, borderColor: Colors.border },
-  badgePillEarned: { backgroundColor: Colors.primaryGlow, borderColor: 'rgba(0,212,255,0.22)' },
+  badgePillEarned: { backgroundColor: Colors.primaryGlow, borderColor: 'rgba(108,244,213,0.22)' },
   badgeCopy: { flex: 1, gap: 2 },
   badgeTitle: { color: Colors.text2, fontSize: FontSize.sm, fontWeight: '800' },
   badgeTitleEarned: { color: Colors.text1 },

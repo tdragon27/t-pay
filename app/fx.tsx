@@ -1,4 +1,4 @@
-﻿import React, { useMemo, useRef, useState } from 'react';
+﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { formatUnits } from 'viem';
 import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -19,7 +19,6 @@ import {
   isLiveFxPairSupported,
   type FxQuote,
   type FxSwapResult,
-  type LocalCurrency,
   type QuoteRequestMode,
 } from '@/services/fxService';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
@@ -27,11 +26,14 @@ import { ensureCriticalAuth } from '@/services/securityService';
 import { useBalance } from '@/hooks/useBalance';
 import { useWalletStore } from '@/store/walletStore';
 import { isSupportedArcTokenSymbol } from '@/constants/tokens';
-import { decimalInputToBigInt, getDecimalInputError, sanitizeDecimalInput } from '@/utils/format';
+import { swapUnits } from '@/utils/swapChecks';
+import { ARC_USDC_NATIVE_SCALE } from '@/utils/arcTransfer';
+import { safeOpenTx } from '@/utils/safeOpenUrl';
+import { shortenAddress } from '@/utils/format';
 import { classifyFxError } from '@/utils/fxErrors';
 
 function isFxSymbol(value: unknown): value is FxTokenSymbol {
-  return typeof value === 'string' && value in FX_TOKENS;
+  return isSupportedArcTokenSymbol(value);
 }
 
 function formatFxBalance(raw: bigint | null | undefined, symbol: FxTokenSymbol) {
@@ -40,7 +42,7 @@ function formatFxBalance(raw: bigint | null | undefined, symbol: FxTokenSymbol) 
   const value = Number(formatUnits(raw, token.decimals));
   return `${value.toLocaleString('en-US', {
     minimumFractionDigits: token.decimals === 8 ? 6 : 2,
-    maximumFractionDigits: token.decimals === 8 ? 6 : 2,
+    maximumFractionDigits: token.decimals,
   })} ${symbol}`;
 }
 
@@ -86,7 +88,7 @@ function QuoteRow({ label, value }: { label: string; value: string }) {
   return (
     <View style={styles.quoteRow}>
       <Text style={styles.quoteRowLabel}>{label}</Text>
-      <Text style={styles.quoteRowValue} numberOfLines={1}>{value}</Text>
+      <Text style={styles.quoteRowValue}>{value}</Text>
     </View>
   );
 }
@@ -96,9 +98,9 @@ export default function FxScreen() {
   const params = useLocalSearchParams<{ fromSymbol?: string; toSymbol?: string }>();
   const { isOffline } = useNetworkStatus();
   const { refetch: refetchBalances } = useBalance();
-  const { tokenBalances, isBalanceLoading } = useWalletStore();
+  const { address, tokenBalances, isBalanceLoading } = useWalletStore();
   const initialFrom = isFxSymbol(params.fromSymbol) ? params.fromSymbol : 'USDC';
-  const initialTo = isFxSymbol(params.toSymbol) && params.toSymbol !== initialFrom ? params.toSymbol : 'EURC';
+  const initialTo = isFxSymbol(params.toSymbol) && params.toSymbol !== initialFrom ? params.toSymbol : initialFrom === 'EURC' ? 'USDC' : 'EURC';
   const [fromSymbol, setFromSymbol] = useState<FxTokenSymbol>(initialFrom);
   const [toSymbol, setToSymbol] = useState<FxTokenSymbol>(initialTo);
   const [amount, setAmount] = useState('');
@@ -111,23 +113,37 @@ export default function FxScreen() {
   const [routeUnavailable, setRouteUnavailable] = useState(false);
   const [reviewingSwap, setReviewingSwap] = useState(false);
   const quoteRequestIdRef = useRef(0);
+  const submitting = useRef(false);
+  useEffect(() => {
+    resetQuoteState();
+  }, [address]);
+  useEffect(() => {
+    if (!quote || executing) return;
+    const timer = setTimeout(() => {
+      resetQuoteState();
+      setError('Quote expired. Get a new quote to continue.');
+    }, Math.max(0, quote.deadline - Date.now()));
+    return () => clearTimeout(timer);
+  }, [quote, executing]);
 
   const tokenSymbols = useMemo(() => getArcSupportedFxTokenSymbols(), []);
   const amountMode: QuoteRequestMode = 'EXACT_INPUT';
-  const localCurrency: LocalCurrency = 'VND';
   const slippageBps = 50;
   const livePairSupported = isLiveFxPairSupported(fromSymbol, toSymbol);
-  const amountInputError = useMemo(() => getDecimalInputError(amount, FX_TOKENS[fromSymbol].decimals), [amount, fromSymbol]);
-  const amountRaw = useMemo(() => decimalInputToBigInt(amount, FX_TOKENS[fromSymbol].decimals), [amount, fromSymbol]);
+  const { amountRaw, amountInputError } = useMemo(() => {
+    const value = amount.trim();
+    const decimals = FX_TOKENS[fromSymbol].decimals;
+    if (!value || /^\d*[.,]$/.test(value)) return { amountRaw: null, amountInputError: null };
+    try {
+      return { amountRaw: swapUnits(value, decimals), amountInputError: null };
+    } catch {
+      return { amountRaw: null, amountInputError: 'Enter a positive amount with up to ' + decimals + ' decimal places.' };
+    }
+  }, [amount, fromSymbol]);
+  const usdcRaw = tokenBalances.USDC.raw;
   const fromBalanceState = isSupportedArcTokenSymbol(fromSymbol) ? tokenBalances[fromSymbol] : null;
   const fromBalanceRaw = fromBalanceState?.raw ?? null;
   const fromBalanceLabel = fromBalanceState ? formatFxBalance(fromBalanceState.raw, fromSymbol) : '—';
-  const payTokenSymbols = useMemo(() => {
-    const funded = tokenSymbols.filter(
-      (symbol) => isSupportedArcTokenSymbol(symbol) && (tokenBalances[symbol]?.raw ?? 0n) > 0n,
-    );
-    return funded.length > 0 ? funded : tokenSymbols;
-  }, [tokenBalances, tokenSymbols]);
   const receiveTokenSymbols = useMemo(
     () => tokenSymbols.filter((symbol) => symbol !== fromSymbol),
     [fromSymbol, tokenSymbols],
@@ -137,6 +153,7 @@ export default function FxScreen() {
     if (amountInputError) return amountInputError;
     if (!amountRaw || amountRaw <= 0n) return null;
     if (!isSupportedArcTokenSymbol(fromSymbol)) return null;
+    if (fromBalanceState?.error) return 'Balance unavailable. Refresh before swapping.';
     if (fromBalanceRaw === null) {
       return isBalanceLoading
         ? `Scanning ${fromSymbol} balance before swap...`
@@ -145,15 +162,21 @@ export default function FxScreen() {
     if (amountRaw > fromBalanceRaw) {
       return `Insufficient ${fromSymbol} balance. Available: ${formatFxBalance(fromBalanceRaw, fromSymbol)}.`;
     }
+    // The ERC-20 view truncates native USDC. Recheck the exact wei balance before signing.
+    if (quote && usdcRaw != null && usdcRaw < quote.requiredUsdcWei / ARC_USDC_NATIVE_SCALE) {
+      return 'Keep enough USDC for the estimated network fee.';
+    }
     return null;
-  }, [amountInputError, amountRaw, fromBalanceRaw, fromSymbol, isBalanceLoading]);
+  }, [amountInputError, amountRaw, fromBalanceRaw, fromSymbol, fromBalanceState?.error, isBalanceLoading, quote, usdcRaw]);
   const canQuote = Boolean(amountRaw && amountRaw > 0n && !balanceError && fromSymbol !== toSymbol && livePairSupported);
 
   async function refreshAll() {
+    if (submitting.current || loadingQuote || refreshing) return;
+    const generation = quoteRequestIdRef.current;
     setRefreshing(true);
     try {
       await refetchBalances();
-      if (canQuote) await handleQuote();
+      if (generation === quoteRequestIdRef.current && canQuote && !result) await handleQuote();
     } finally {
       setRefreshing(false);
     }
@@ -170,6 +193,8 @@ export default function FxScreen() {
   }
 
   function selectFromSymbol(symbol: FxTokenSymbol) {
+    if (submitting.current || symbol === fromSymbol) return;
+    setAmount('');
     setFromSymbol(symbol);
     if (symbol === toSymbol) {
       setToSymbol(tokenSymbols.find((item) => item !== symbol) ?? symbol);
@@ -178,12 +203,13 @@ export default function FxScreen() {
   }
 
   function selectToSymbol(symbol: FxTokenSymbol) {
-    if (symbol === fromSymbol) return;
+    if (submitting.current || symbol === fromSymbol) return;
     setToSymbol(symbol);
     resetQuoteState();
   }
 
   async function handleQuote() {
+    if (submitting.current || isOffline || loadingQuote) return;
     if (!amount || !amountRaw || amountRaw <= 0n) {
       setQuote(null);
       if (amountInputError) setError(amountInputError);
@@ -204,6 +230,8 @@ export default function FxScreen() {
     }
 
     const requestId = ++quoteRequestIdRef.current;
+    setQuote(null);
+    setReviewingSwap(false);
     setLoadingQuote(true);
     setRouteUnavailable(false);
     setError(null);
@@ -215,7 +243,6 @@ export default function FxScreen() {
         toSymbol,
         amount,
         amountMode,
-        localCurrency,
         slippageBps,
       });
       if (requestId !== quoteRequestIdRef.current) return;
@@ -232,7 +259,7 @@ export default function FxScreen() {
   }
 
   async function handleExecute() {
-    if (!quote) return;
+    if (!quote || !reviewingSwap || submitting.current || loadingQuote || refreshing) return;
     if (isOffline) {
       setError('No internet connection - swaps are disabled in read-only mode.');
       return;
@@ -242,47 +269,44 @@ export default function FxScreen() {
       return;
     }
 
-    const unlocked = await ensureCriticalAuth();
-    if (!unlocked) {
-      setError('PIN or biometric unlock is required before confirming a swap.');
-      return;
-    }
-
+    submitting.current = true;
+    const generation = quoteRequestIdRef.current;
     setExecuting(true);
     setError(null);
-
     try {
+      if (!(await ensureCriticalAuth())) throw new Error('Unlock your wallet before confirming a swap.');
       const swapResult = await executeFxSwap({
         fromSymbol,
         toSymbol,
         amount,
         amountMode,
-        localCurrency,
         slippageBps,
         quote,
       });
+      if (generation !== quoteRequestIdRef.current) return;
       setResult(swapResult);
-      setQuote(swapResult.quote);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      Toast.show({ type: 'success', text1: 'Swap Successful', text2: `${swapResult.amountOut} ${toSymbol} is ready.` });
+      setAmount('');
+      if (swapResult.amountOut) {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+        Toast.show({ type: 'success', text1: 'Swap Successful', text2: swapResult.amountOut + ' ' + toSymbol + ' received.' });
+      }
       void refetchBalances();
     } catch (err: any) {
-      setError(err?.message ?? 'Swap failed. Please try again.');
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      if (generation === quoteRequestIdRef.current) setError(err?.message ?? 'Check Activity before trying again.');
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => undefined);
     } finally {
+      submitting.current = false;
+      setReviewingSwap(false);
+      setQuote(null);
       setExecuting(false);
     }
   }
 
   function switchSides() {
-    Haptics.selectionAsync();
-    quoteRequestIdRef.current += 1;
-    setLoadingQuote(false);
-    setQuote(null);
-    setResult(null);
-    setReviewingSwap(false);
-    setRouteUnavailable(false);
-    setError(null);
+    if (submitting.current) return;
+    void Haptics.selectionAsync().catch(() => undefined);
+    resetQuoteState();
+    setAmount('');
     setFromSymbol(toSymbol);
     setToSymbol(fromSymbol);
   }
@@ -304,7 +328,7 @@ export default function FxScreen() {
             <Text style={styles.headerTitle}>Swap</Text>
             <Text style={styles.headerSub}>Exchange supported assets</Text>
           </View>
-          <TouchableOpacity onPress={refreshAll} style={styles.iconBtn}>
+          <TouchableOpacity accessibilityLabel="Refresh balances" disabled={executing || loadingQuote} onPress={refreshAll} style={styles.iconBtn}>
             <Ionicons name="refresh" size={20} color={Colors.text2} />
           </TouchableOpacity>
         </View>
@@ -316,10 +340,13 @@ export default function FxScreen() {
           </View>
 
           <Input
+            editable={!executing}
+            maxLength={80}
             label={`Amount (${fromSymbol})`}
             value={amount}
             onChangeText={(value) => {
-              setAmount(sanitizeDecimalInput(value, FX_TOKENS[fromSymbol].decimals));
+              if (submitting.current) return;
+              setAmount(value);
               resetQuoteState();
             }}
             placeholder={fromSymbol === 'cirBTC' ? '0.0001' : '0.00'}
@@ -334,7 +361,7 @@ export default function FxScreen() {
           ) : null}
 
           <View style={styles.tokenGrid}>
-            {payTokenSymbols.map((symbol) => (
+            {tokenSymbols.map((symbol) => (
               <TokenChip
                 key={`from-${symbol}`}
                 symbol={symbol}
@@ -347,7 +374,7 @@ export default function FxScreen() {
         </Card>
 
         <View style={styles.switchWrap}>
-          <TouchableOpacity style={styles.switchBtn} onPress={switchSides}>
+          <TouchableOpacity accessibilityLabel="Reverse pair" style={styles.switchBtn} onPress={switchSides}>
             <Ionicons name="swap-vertical" size={20} color={Colors.primary} />
           </TouchableOpacity>
         </View>
@@ -377,11 +404,11 @@ export default function FxScreen() {
           ) : null}
         </Card>
 
-        {!quote ? (
+        {!quote && !result ? (
           <Button
-            label={loadingQuote ? 'Loading quote...' : 'Get Quote'}
+            label={isOffline ? 'Offline' : loadingQuote ? 'Loading quote...' : 'Get Quote'}
             loading={loadingQuote}
-            disabled={!canQuote}
+            disabled={!canQuote || loadingQuote || refreshing || isOffline}
             onPress={handleQuote}
           />
         ) : null}
@@ -392,20 +419,25 @@ export default function FxScreen() {
             <View style={styles.cardHeaderRow}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.panelTitle}>{reviewingSwap ? 'Review Swap' : 'Swap Preview'}</Text>
-                <Text style={styles.quoteHeadline} numberOfLines={1}>{quote.amountIn} {quote.fromToken} → {quote.amountOut} {quote.toToken}</Text>
+                <Text style={styles.quoteHeadline}>{quote.amountIn} {quote.fromToken} → {quote.amountOut} {quote.toToken}</Text>
               </View>
             </View>
 
             <View style={styles.quoteRows}>
-              <QuoteRow label="Rate" value={`1 ${quote.fromToken} = ${quote.rate.toFixed(4)} ${quote.toToken}`} />
-              <QuoteRow label="Fee" value={quote.fee > 0 ? `$${quote.fee.toFixed(4)}` : 'Included'} />
-              <QuoteRow label="Provider" value="Circle" />
+              <QuoteRow label="Rate" value={`1 ${quote.fromToken} = ${quote.rate.toLocaleString('en-US', { maximumSignificantDigits: 7 })} ${quote.toToken}`} />
+              <QuoteRow label="Minimum received" value={formatUnits(quote.minOutRaw, FX_TOKENS[toSymbol].decimals) + ' ' + toSymbol} />
+              {quote.fees.map((fee, i) => (
+                <QuoteRow key={i} label={fee.type === 'gas' ? 'Est. network fee' : fee.type[0].toUpperCase() + fee.type.slice(1) + ' fee'}
+                  value={fee.amount == null ? 'Unavailable' : fee.amount + ' ' + (fee.token === 'CIRBTC' ? 'cirBTC' : fee.token)} />
+              ))}
+              <QuoteRow label="Provider" value="Circle · Arc Testnet" />
+              <QuoteRow label="Wallet" value={shortenAddress(quote.sender, 6)} />
             </View>
 
             <Button
               label={isOffline ? 'Offline - Swap Disabled' : reviewingSwap ? (executing ? 'Confirming Swap...' : 'Confirm Swap') : 'Review Swap'}
               loading={executing}
-              disabled={isOffline || Boolean(balanceError)}
+              disabled={isOffline || Boolean(balanceError) || refreshing || executing || loadingQuote}
               onPress={reviewingSwap ? handleExecute : () => setReviewingSwap(true)}
             />
           </Card>
@@ -414,12 +446,16 @@ export default function FxScreen() {
         {result && (
           <Card style={styles.successCard}>
             <View style={styles.successIconWrap}>
-              <Ionicons name="checkmark-circle" size={34} color={Colors.success} />
+              <Ionicons name={result.amountOut ? 'checkmark-circle' : 'time-outline'} size={34} color={result.amountOut ? Colors.success : Colors.warning} />
             </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.successTitle}>Swap Successful</Text>
-              <Text style={styles.successSub}>{result.amountOut} {toSymbol} received.</Text>
-              <Text style={styles.successHash} numberOfLines={1}>{result.txHash}</Text>
+            <View style={{ flex: 1, gap: 6 }}>
+              <Text style={[styles.successTitle, !result.amountOut && { color: Colors.warning }]}>
+                {result.amountOut ? 'Swap Successful' : 'Check swap status'}
+              </Text>
+              <Text style={styles.successSub}>{result.amountOut ? result.amountOut + ' ' + result.quote.toToken + ' received.' : 'Output not verified. Check ArcScan before swapping again.'}</Text>
+              <Text selectable style={styles.successHash}>{result.txHash}</Text>
+              <Button label="View on ArcScan" variant="secondary" onPress={() => void safeOpenTx(result.txHash)} />
+              <Button label="Back to Swap" variant="ghost" onPress={resetQuoteState} />
             </View>
           </Card>
         )}
@@ -494,7 +530,7 @@ const styles = StyleSheet.create({
   headerSub: { color: Colors.text3, fontFamily: FontFamily.body, fontSize: FontSize.xs },
   swapCard: {
     gap: 12,
-    backgroundColor: 'rgba(18,18,28,0.88)',
+    backgroundColor: 'rgba(4,41,34,0.88)',
     borderColor: 'rgba(255,255,255,0.08)',
   },
   cardHeaderRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 },
@@ -536,9 +572,9 @@ const styles = StyleSheet.create({
     borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,212,255,0.13)',
+    backgroundColor: 'rgba(108,244,213,0.13)',
     borderWidth: 1,
-    borderColor: 'rgba(0,212,255,0.36)',
+    borderColor: 'rgba(108,244,213,0.36)',
     shadowColor: Colors.primary,
     shadowOpacity: 0.28,
     shadowRadius: 14,
@@ -551,7 +587,7 @@ const styles = StyleSheet.create({
     paddingTop: 2,
   },
   routeHintText: { color: Colors.text3, fontSize: FontSize.xs, flex: 1 },
-  quoteCard: { gap: 14, backgroundColor: 'rgba(18,18,28,0.92)', borderColor: 'rgba(0,212,255,0.15)' },
+  quoteCard: { gap: 14, backgroundColor: 'rgba(4,41,34,0.92)', borderColor: 'rgba(108,244,213,0.15)' },
   quoteHeadline: { color: Colors.text2, fontSize: FontSize.sm, fontWeight: '700', marginTop: 4 },
   quoteRows: { gap: 10, paddingTop: 2 },
   quoteRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 16 },
@@ -597,9 +633,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     paddingVertical: 8,
     borderRadius: Radius.md,
-    backgroundColor: 'rgba(0,212,255,0.10)',
+    backgroundColor: 'rgba(108,244,213,0.10)',
     borderWidth: 1,
-    borderColor: 'rgba(0,212,255,0.24)',
+    borderColor: 'rgba(108,244,213,0.24)',
   },
   reverseRouteText: { color: Colors.primary, fontSize: FontSize.xs, fontWeight: '800' },
 });

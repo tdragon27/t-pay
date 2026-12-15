@@ -1,3 +1,4 @@
+import { useWalletStore } from '@/store/walletStore';
 import { ARC_TESTNET_DEFAULTS } from '@/constants/chains';
 import {
   findArcTestnetTokenBySymbol,
@@ -151,6 +152,7 @@ export async function refreshRequestMoneyStatus(id: string): Promise<PaymentInte
       paidAt: Date.now(),
     });
     if (!confirmed) return null;
+    if (confirmed.receiverWallet.toLowerCase() !== useWalletStore.getState().address?.toLowerCase()) return confirmed;
 
     await recordActivity({
       id: confirmed.id,

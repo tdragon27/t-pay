@@ -43,7 +43,7 @@ const PRIMARY_ACTIONS: PayAction[] = [
     title: 'Split',
     icon: 'people-outline',
     route: '/split-bill',
-    color: '#9A8CFF',
+    color: '#89E9D7',
   },
 ];
 
@@ -58,13 +58,13 @@ const MORE_ACTIONS: PayAction[] = [
     title: 'Scan QR',
     icon: 'scan-outline',
     route: '/scan',
-    color: '#9A8CFF',
+    color: '#89E9D7',
   },
   {
     title: 'Swap',
     icon: 'swap-horizontal-outline',
     route: '/fx',
-    color: '#9A8CFF',
+    color: '#89E9D7',
   },
   {
     title: 'Bridge',
@@ -139,7 +139,7 @@ export default function PayHubScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <LinearGradient
-        colors={['rgba(53,213,244,0.09)', 'rgba(7,9,13,0)']}
+        colors={['rgba(108,244,213,0.09)', 'rgba(0,23,19,0)']}
         style={styles.topWash}
         pointerEvents="none"
       />
@@ -205,7 +205,7 @@ const styles = StyleSheet.create({
     width: 260,
     height: 260,
     borderRadius: 130,
-    backgroundColor: 'rgba(139,121,255,0.055)',
+    backgroundColor: 'rgba(108,244,213,0.055)',
   },
   content: {
     paddingHorizontal: Spacing.md,
@@ -213,7 +213,7 @@ const styles = StyleSheet.create({
   },
   header: { marginBottom: 18 },
   kicker: {
-    color: '#83E9FB',
+    color: '#9DFFE5',
     fontSize: 10,
     fontWeight: '700',
     letterSpacing: 1.35,
@@ -239,9 +239,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
     paddingVertical: 12,
     borderRadius: 17,
-    backgroundColor: 'rgba(53,213,244,0.055)',
+    backgroundColor: 'rgba(108,244,213,0.055)',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(145,231,255,0.14)',
+    borderColor: 'rgba(108,244,213,0.14)',
   },
   contextIcon: {
     width: 34,
@@ -260,8 +260,8 @@ const styles = StyleSheet.create({
     borderRadius: 27,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(145,231,255,0.13)',
-    shadowColor: '#0AA7C4',
+    borderColor: 'rgba(108,244,213,0.13)',
+    shadowColor: '#25BC9A',
     shadowOpacity: 0.13,
     shadowRadius: 24,
     shadowOffset: { width: 0, height: 14 },
@@ -274,14 +274,14 @@ const styles = StyleSheet.create({
     width: 172,
     height: 172,
     borderRadius: 86,
-    backgroundColor: 'rgba(53,213,244,0.12)',
+    backgroundColor: 'rgba(108,244,213,0.12)',
   },
   balanceTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  balanceLabel: { color: '#BCD0DC', fontSize: FontSize.sm, fontWeight: '600' },
+  balanceLabel: { color: '#B8D5CD', fontSize: FontSize.sm, fontWeight: '600' },
   balanceValue: {
     color: Colors.text1,
     fontSize: 29,
@@ -290,7 +290,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.8,
     marginTop: 12,
   },
-  addressText: { color: '#7F8B9B', fontSize: FontSize.xs, marginTop: 7 },
+  addressText: { color: '#8EB5AB', fontSize: FontSize.xs, marginTop: 7 },
   networkPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -298,7 +298,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     paddingVertical: 6,
     borderRadius: Radius.full,
-    backgroundColor: 'rgba(7,9,13,0.28)',
+    backgroundColor: 'rgba(0,23,19,0.28)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.08)',
   },

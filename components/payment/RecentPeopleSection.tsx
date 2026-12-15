@@ -185,7 +185,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(225,247,255,0.09)',
+    borderColor: 'rgba(184,255,236,0.09)',
   },
   avatarText: { fontFamily: FontFamily.displaySemiBold, fontSize: FontSize.sm },
   addAvatar: {
@@ -194,9 +194,9 @@ const styles = StyleSheet.create({
     borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(53,213,244,0.08)',
+    backgroundColor: 'rgba(108,244,213,0.08)',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(53,213,244,0.22)',
+    borderColor: 'rgba(108,244,213,0.22)',
   },
   personName: {
     maxWidth: 66,
@@ -213,9 +213,9 @@ const styles = StyleSheet.create({
     gap: 11,
     paddingHorizontal: 13,
     borderRadius: 18,
-    backgroundColor: '#0D141D',
+    backgroundColor: '#042922',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(225,247,255,0.09)',
+    borderColor: 'rgba(184,255,236,0.09)',
   },
   emptyIcon: {
     width: 38,

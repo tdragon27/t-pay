@@ -88,7 +88,7 @@ export default function ReceiveScreen() {
           )}
 
           <View style={styles.qrLogoWrap}>
-            <LinearGradient colors={['#19E6FF', '#2775CA']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.qrLogo}>
+            <LinearGradient colors={['#6CF4D5', '#2775CA']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.qrLogo}>
               <Text style={styles.qrLogoText}>TP</Text>
             </LinearGradient>
           </View>
@@ -165,7 +165,7 @@ const styles = StyleSheet.create({
   qrPlaceholder: { backgroundColor: Colors.elevated, borderRadius: Radius.md },
   qrLogoWrap: { position: 'absolute', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', pointerEvents: 'none' },
   qrLogo: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  qrLogoText: { fontFamily: FontFamily.displaySemiBold, fontSize: 15, color: '#061018', letterSpacing: -0.3 },
+  qrLogoText: { fontFamily: FontFamily.displaySemiBold, fontSize: 15, color: '#001713', letterSpacing: -0.3 },
   addressContainer: { width: '100%', gap: 8, alignItems: 'center' },
   addressLabel: { ...Typography.label, color: Colors.text3 },
   addressPill: {
@@ -176,7 +176,7 @@ const styles = StyleSheet.create({
   addressText: { fontSize: FontSize.sm, color: Colors.text1, fontFamily: FontFamily.mono, flex: 1 },
   copyChip: {
     flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: Colors.primaryGlow,
-    paddingHorizontal: 8, paddingVertical: 4, borderRadius: Radius.full, borderWidth: 1, borderColor: 'rgba(0,212,255,0.25)',
+    paddingHorizontal: 8, paddingVertical: 4, borderRadius: Radius.full, borderWidth: 1, borderColor: 'rgba(108,244,213,0.25)',
   },
   copyChipText: { fontFamily: FontFamily.bodySemiBold, fontSize: 11, color: Colors.primary },
   infoRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingHorizontal: Spacing.sm },

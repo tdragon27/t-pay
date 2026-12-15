@@ -7,11 +7,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { STORAGE_KEYS } from '@/constants/STORAGE_KEYS';
+import { emitWalletRefresh } from '@/services/walletRefreshEvents';
 
 const KEYS = STORAGE_KEYS;
 
 // -- Wallet address (public ? safe in AsyncStorage) ----------------------------
-export async function saveAddress(address: string): Promise<void> {
+export async function saveAddress(address: string | null): Promise<void> {
+  if (!address) return AsyncStorage.removeItem(KEYS.WALLET_ADDRESS);
   await AsyncStorage.setItem(KEYS.WALLET_ADDRESS, address);
 }
 
@@ -34,7 +36,11 @@ export interface CachedTransaction {
   hash: string;
   from: string;
   to: string;
-  value: string; // Token amount as a display-safe decimal string.
+  value: string; // Full-precision decimal amount, never a rounded display label.
+  amountBaseUnits?: string;
+  tokenDecimals?: number;
+  tokenAddress?: string;
+  logIndex?: number;
   // Optional so existing cached USDC records remain readable.
   token?: string;
   timestamp: number;
@@ -50,6 +56,7 @@ export async function saveCachedTransactions(
     `${KEYS.TRANSACTION_CACHE}_${address.toLowerCase()}`,
     JSON.stringify(txs.slice(0, 50)) // keep last 50
   );
+  emitWalletRefresh();
 }
 
 export async function loadCachedTransactions(

@@ -1,3 +1,4 @@
+import { walletScope } from '@/utils/walletScope';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
 import { notifyLocal, type NotificationCategory } from '@/services/pushNotificationService';
@@ -32,8 +33,8 @@ function categoryFromType(type: TPayNotificationType): NotificationCategory {
   return 'system';
 }
 
-async function readRaw(): Promise<TPayNotification[]> {
-  const raw = await AsyncStorage.getItem(STORAGE_KEY);
+async function readRaw(scope = walletScope()): Promise<TPayNotification[]> {
+  const raw = await AsyncStorage.getItem(STORAGE_KEY + scope);
   if (!raw) return [];
 
   try {
@@ -44,8 +45,8 @@ async function readRaw(): Promise<TPayNotification[]> {
   }
 }
 
-async function writeRaw(items: TPayNotification[]) {
-  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(items.slice(0, MAX_NOTIFICATIONS)));
+async function writeRaw(items: TPayNotification[], scope: string) {
+  await AsyncStorage.setItem(STORAGE_KEY + scope, JSON.stringify(items.slice(0, MAX_NOTIFICATIONS)));
 }
 
 export async function getNotifications() {
@@ -57,7 +58,7 @@ export async function getUnreadNotificationCount() {
   return items.filter((item) => !item.read).length;
 }
 
-export async function recordNotification(input: Omit<TPayNotification, 'id' | 'createdAt' | 'read'> & { silent?: boolean }) {
+export async function recordNotification(input: Omit<TPayNotification, 'id' | 'createdAt' | 'read'> & { silent?: boolean }, scope = walletScope()) {
   const next: TPayNotification = {
     id: makeId(input.type),
     type: input.type,
@@ -69,10 +70,10 @@ export async function recordNotification(input: Omit<TPayNotification, 'id' | 'c
     read: false,
   };
 
-  const current = await readRaw();
-  await writeRaw([next, ...current]);
+  const current = await readRaw(scope);
+  await writeRaw([next, ...current], scope);
 
-  if (!input.silent) {
+  if (!input.silent && scope === walletScope()) {
     Toast.show({ type: input.type === 'security' ? 'info' : 'success', text1: input.title, text2: input.message });
     void notifyLocal(categoryFromType(input.type), input.title, input.message, input.data as Record<string, unknown> | undefined);
   }
@@ -81,21 +82,23 @@ export async function recordNotification(input: Omit<TPayNotification, 'id' | 'c
 }
 
 export async function markNotificationRead(id: string) {
-  const items = await readRaw();
+  const scope = walletScope();
+  const items = await readRaw(scope);
   const next = items.map((item) => (item.id === id ? { ...item, read: true } : item));
-  await writeRaw(next);
+  await writeRaw(next, scope);
   return next;
 }
 
 export async function markAllNotificationsRead() {
-  const items = await readRaw();
+  const scope = walletScope();
+  const items = await readRaw(scope);
   const next = items.map((item) => ({ ...item, read: true }));
-  await writeRaw(next);
+  await writeRaw(next, scope);
   return next;
 }
 
 export async function clearNotifications() {
-  await AsyncStorage.removeItem(STORAGE_KEY);
+  await AsyncStorage.removeItem(STORAGE_KEY + walletScope());
 }
 
 export async function notifyInvoiceCreated(invoiceId: string, label: string, amount: string) {
@@ -108,14 +111,14 @@ export async function notifyInvoiceCreated(invoiceId: string, label: string, amo
   });
 }
 
-export async function notifyInvoicePaid(invoiceId: string, txHash?: string) {
+export async function notifyInvoicePaid(invoiceId: string, txHash?: string, scope = walletScope()) {
   return recordNotification({
     type: 'payment',
     title: 'Invoice paid',
     message: txHash ? `Settlement tx ${txHash.slice(0, 10)}...` : 'Payment was marked as paid.',
     route: `/pay?invoiceId=${encodeURIComponent(invoiceId)}`,
     data: { invoiceId, txHash },
-  });
+  }, scope);
 }
 
 export async function notifyBridgeSubmitted(txHash: string, invoiceId?: string) {

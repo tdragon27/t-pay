@@ -160,7 +160,7 @@ export default function PicksScreen() {
         <TouchableOpacity onPress={onRefresh} style={styles.iconBtn}><Ionicons name="refresh-outline" size={20} color={Colors.text2} /></TouchableOpacity>
       </View>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primary} colors={[Colors.primary]} />}>
-        <LinearGradient colors={['#172B35', '#0A0A0F']} style={styles.hero}>
+        <LinearGradient colors={['#205248', '#001713']} style={styles.hero}>
           <View style={styles.heroIcon}><Ionicons name="pulse-outline" size={28} color={Colors.primary} /></View>
           <Text style={styles.heroKicker}>USDC testnet community picks</Text>
           <Text style={styles.heroTitle}>Trade outcomes, not hype.</Text>
@@ -199,8 +199,8 @@ export default function PicksScreen() {
           </View>
           <Input label="Question" value={question} onChangeText={setQuestion} placeholder="Will ... ?" multiline />
           <View style={styles.formRow}>
-            <Input label="Category" value={category} onChangeText={setCategory} placeholder="Crypto" style={styles.formHalfInput} />
-            <Input label="Close hours" value={closeHours} onChangeText={(value) => setCloseHours(value.replace(/[^0-9.]/g, ''))} keyboardType="decimal-pad" style={styles.formHalfInput} />
+            <Input label="Category" value={category} onChangeText={setCategory} placeholder="Crypto" containerStyle={styles.formHalfInput} />
+            <Input label="Close hours" value={closeHours} onChangeText={(value) => setCloseHours(value.replace(/[^0-9.]/g, ''))} keyboardType="decimal-pad" containerStyle={styles.formHalfInput} />
           </View>
           <Button label={creating ? 'Creating...' : 'Create Pick'} loading={creating} disabled={!configured || creating} onPress={handleCreate} />
         </Card>
@@ -225,8 +225,8 @@ const styles = StyleSheet.create({
   iconSpacer: { width: 42, height: 42 },
   headerTitle: { color: Colors.text1, fontSize: FontSize.lg, fontWeight: '800' },
   content: { padding: Spacing.md, gap: Spacing.md, paddingBottom: Spacing.xxl },
-  hero: { borderRadius: 30, padding: Spacing.lg, borderWidth: 1, borderColor: 'rgba(0,212,255,0.22)', overflow: 'hidden' },
-  heroIcon: { width: 58, height: 58, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primaryGlow, borderWidth: 1, borderColor: 'rgba(0,212,255,0.28)', marginBottom: Spacing.md },
+  hero: { borderRadius: 30, padding: Spacing.lg, borderWidth: 1, borderColor: 'rgba(108,244,213,0.22)', overflow: 'hidden' },
+  heroIcon: { width: 58, height: 58, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primaryGlow, borderWidth: 1, borderColor: 'rgba(108,244,213,0.28)', marginBottom: Spacing.md },
   heroKicker: { color: Colors.primary, fontSize: FontSize.xs, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 1.1 },
   heroTitle: { color: Colors.text1, fontSize: 34, fontWeight: '800', letterSpacing: -1.1, marginTop: 5 },
   heroSub: { color: Colors.text2, fontSize: FontSize.sm, lineHeight: 21, marginTop: 9 },
@@ -244,9 +244,9 @@ const styles = StyleSheet.create({
   sectionTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   sectionTitle: { color: Colors.text1, fontSize: FontSize.lg, fontWeight: '800' },
   sectionSub: { color: Colors.text3, fontSize: FontSize.xs, marginTop: 3 },
-  shuffleBtn: { width: 40, height: 40, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primaryGlow, borderWidth: 1, borderColor: 'rgba(0,212,255,0.22)' },
+  shuffleBtn: { width: 40, height: 40, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primaryGlow, borderWidth: 1, borderColor: 'rgba(108,244,213,0.22)' },
   formRow: { flexDirection: 'row', gap: 10 },
-  formHalfInput: { minWidth: 0 },
+  formHalfInput: { flex: 1 },
   loadingBox: { alignItems: 'center', justifyContent: 'center', paddingVertical: Spacing.xl, gap: 12 },
   loadingText: { color: Colors.text2, fontSize: FontSize.sm },
   emptyCard: { alignItems: 'center', gap: 10, paddingVertical: Spacing.xl },

@@ -41,6 +41,8 @@ import { buildSendParamsFromRequest, parsePaymentRequest } from '@/services/paym
 import { recordPassportEvent } from '@/services/passportService';
 
 import { useWalletStore } from '@/store/walletStore';
+import { groupScanPath } from '@/utils/sponsoredPass';
+import { groupPassOrigin } from '@/services/groupPassClient';
 
 
 
@@ -89,6 +91,14 @@ export default function ScanScreen() {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
 
 
+
+    try {
+      const groupPath = groupScanPath(data, groupPassOrigin());
+      if (groupPath) {
+        router.push(groupPath as never);
+        return;
+      }
+    } catch { /* Normal payment QR handling is still available. */ }
 
     let request;
 
@@ -535,7 +545,7 @@ const styles = StyleSheet.create({
 
     borderWidth: 1,
 
-    borderColor: 'rgba(0,212,255,0.3)',
+    borderColor: 'rgba(108,244,213,0.3)',
 
   },
 

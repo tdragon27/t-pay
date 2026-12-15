@@ -77,16 +77,16 @@ function buildInvoiceHtml(invoice: Invoice) {
     <head>
       <meta charset="utf-8" />
       <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; padding: 40px; color: #10131c; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; padding: 40px; color: #001713; }
         h1 { margin: 0; font-size: 28px; }
         .top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 28px; }
         .badge { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 11px; font-weight: 700; text-transform: uppercase; background: ${accent}22; color: ${accent}; }
         .panel { background: #f6f8fb; border-radius: 16px; padding: 18px; margin-bottom: 20px; }
-        .label { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: #74839a; margin-bottom: 4px; }
+        .label { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: #8EB5AB; margin-bottom: 4px; }
         .value { font-size: 14px; font-weight: 700; }
         table { width: 100%; border-collapse: collapse; margin-top: 16px; }
         th, td { padding: 10px 8px; border-bottom: 1px solid #e5e7eb; font-size: 13px; }
-        th { color: #74839a; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; text-align: left; }
+        th { color: #8EB5AB; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; text-align: left; }
         .totals { margin-left: auto; width: 280px; margin-top: 16px; }
         .totals-row { display: flex; justify-content: space-between; padding: 6px 0; }
         .totals-main { font-weight: 800; font-size: 18px; border-top: 2px solid #d8dee8; margin-top: 8px; padding-top: 10px; }
@@ -96,7 +96,7 @@ function buildInvoiceHtml(invoice: Invoice) {
       <div class="top">
         <div>
           <h1>${meta?.issuerName ?? 'T Pay Invoice'}</h1>
-          <div style="color:#74839a;margin-top:6px">Invoice ${invoice.invoiceNumber}</div>
+          <div style="color:#8EB5AB;margin-top:6px">Invoice ${invoice.invoiceNumber}</div>
         </div>
         <span class="badge">${invoice.status}</span>
       </div>
@@ -106,17 +106,17 @@ function buildInvoiceHtml(invoice: Invoice) {
           <div>
             <div class="label">From</div>
             <div class="value">${meta?.issuerName ?? '-'}</div>
-            <div style="font-size:12px;color:#74839a">${invoice.creator}</div>
+            <div style="font-size:12px;color:#8EB5AB">${invoice.creator}</div>
           </div>
           <div>
             <div class="label">Bill To</div>
             <div class="value">${meta?.clientName ?? '-'}</div>
-            <div style="font-size:12px;color:#74839a">${(meta?.clientEmail ?? invoice.payer) || '-'}</div>
+            <div style="font-size:12px;color:#8EB5AB">${(meta?.clientEmail ?? invoice.payer) || '-'}</div>
           </div>
           <div>
             <div class="label">Due Date</div>
             <div class="value">${formatDate(invoice.dueAt)}</div>
-            <div style="font-size:12px;color:#74839a">Onchain ID #${invoice.id}</div>
+            <div style="font-size:12px;color:#8EB5AB">Onchain ID #${invoice.id}</div>
           </div>
         </div>
       </div>

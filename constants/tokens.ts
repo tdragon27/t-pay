@@ -13,6 +13,7 @@ export interface ArcTestnetTokenConfig {
   chainId: number;
   symbol: SupportedArcTokenSymbol;
   name: string;
+  displayName?: string;
   contractAddress: `0x${string}`;
   decimals: number;
   displayDecimals: number;
@@ -29,6 +30,7 @@ export const ARC_TESTNET_TOKENS = {
     chainId: ARC_TESTNET_DEFAULTS.CHAIN_ID,
     symbol: 'USDC',
     name: 'USDC',
+    displayName: 'USD Coin',
     contractAddress: '0x3600000000000000000000000000000000000000',
     decimals: 6,
     displayDecimals: 2,
@@ -43,6 +45,7 @@ export const ARC_TESTNET_TOKENS = {
     chainId: ARC_TESTNET_DEFAULTS.CHAIN_ID,
     symbol: 'EURC',
     name: 'EURC',
+    displayName: 'Euro Coin',
     contractAddress: '0x89B50855Aa3bE2F677cD6303Cec089B5F319D72a',
     decimals: 6,
     displayDecimals: 2,
@@ -57,6 +60,7 @@ export const ARC_TESTNET_TOKENS = {
     chainId: ARC_TESTNET_DEFAULTS.CHAIN_ID,
     symbol: 'cirBTC',
     name: 'Circle Wrapped Bitcoin',
+    displayName: 'Circle Wrapped Bitcoin',
     contractAddress: '0xf0C4a4CE82A5746AbAAd9425360Ab04fbBA432BF',
     decimals: 8,
     displayDecimals: 6,
@@ -76,7 +80,7 @@ export const SUPPORTED_ARC_TESTNET_TOKENS = [
 ] as const;
 
 export function isSupportedArcTokenSymbol(value: unknown): value is SupportedArcTokenSymbol {
-  return typeof value === 'string' && value in ARC_TESTNET_TOKENS;
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(ARC_TESTNET_TOKENS, value);
 }
 
 export function getArcTestnetToken(symbol: SupportedArcTokenSymbol): ArcTestnetTokenConfig {

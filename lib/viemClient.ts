@@ -16,8 +16,10 @@ import {
   type Transport,
   type Hex,
 } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
-import { arcTestnet, resolveArcTestnetRpcUrl } from '@/constants/chains';
+import { signingAccount } from '@/lib/signingAccount';
+import { authorizeSigner, vaultTransferSigner } from '@/lib/wallet';
+import type { VaultTransfer } from './vaultPolicy';
+import { ARC_TESTNET_DEFAULTS, arcTestnet, resolveArcTestnetRpcUrl } from '@/constants/chains';
 
 // ─── RPC URL with fallback ────────────────────────────────────────────────────
 
@@ -29,16 +31,16 @@ function getArcRpc(): string {
 // Keep requests serialized across hooks so balance/history polling cannot burst
 // the public endpoint while a user-confirmed transaction is being prepared.
 const ARC_RPC_FALLBACKS = [
-  'https://rpc.testnet.arc.network',
-  'https://rpc.blockdaemon.testnet.arc.network',
-  'https://rpc.drpc.testnet.arc.network',
-  'https://rpc.quicknode.testnet.arc.network',
+  ARC_TESTNET_DEFAULTS.RPC_URL,
+  'https://rpc.blockdaemon.testnet.arc.io',
+  'https://rpc.drpc.testnet.arc.io',
+  'https://rpc.quicknode.testnet.arc.io',
 ] as const;
 const RPC_REQUEST_SPACING_MS = 180;
 let rpcRequestQueue: Promise<void> = Promise.resolve();
 let lastRpcRequestAt = 0;
 
-function getArcRpcUrls() {
+export function getArcRpcUrls() {
   return Array.from(new Set([getArcRpc(), ...ARC_RPC_FALLBACKS]));
 }
 
@@ -198,8 +200,16 @@ export function createPublicClientForChain(
 
 // ─── Wallet client factory ────────────────────────────────────────────────────
 
+export async function createVaultTransferClient(move: VaultTransfer, onSigned: (hash: Hex) => void) {
+  return createWalletClient({
+    account: await vaultTransferSigner(move, onSigned),
+    chain: arcTestnet,
+    transport: http(getArcRpc(), { retryCount: 0, timeout: 15_000 }),
+  });
+}
+
 export function createArcWalletClient(privateKey: Hex) {
-  const account = privateKeyToAccount(privateKey);
+  const account = signingAccount(privateKey, authorizeSigner);
   return createWalletClient({
     account,
     chain:     arcTestnet,

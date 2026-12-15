@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, AppState, Platform, StyleSheet, Text, View } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
+import { DarkTheme, ThemeProvider } from '@react-navigation/native';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -13,6 +14,8 @@ import Toast from 'react-native-toast-message';
 import { Buffer } from 'buffer';
 
 import { toastConfig } from '@/components/ui/ToastConfig';
+import { Button } from '@/components/ui/Button';
+import { vaultRole } from '@/lib/vaultPolicy';
 import { useArcWallet } from '@/hooks/useArcWallet';
 import { useWalletStore } from '@/store/walletStore';
 import { hasPinSetup, isAppLocked, isPinSecurityEnabled, lockIfInactive, setAppLocked } from '@/services/securityService';
@@ -20,6 +23,18 @@ import { NetworkProvider } from '@/hooks/useNetworkStatus';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { LaunchExperience } from '@/components/motion/LaunchExperience';
 import { Colors, FontFamily } from '@/constants/theme';
+
+const navigationTheme = {
+  ...DarkTheme,
+  colors: {
+    ...DarkTheme.colors,
+    background: Colors.bg,
+    card: Colors.surface,
+    border: Colors.border,
+    text: Colors.text1,
+    primary: Colors.primary,
+  },
+};
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -32,7 +47,8 @@ if (typeof globalThis.Buffer === 'undefined') {
 function RootNavigator() {
   const router = useRouter();
   const segments = useSegments();
-  const { isLoaded, address } = useWalletStore();
+  const { isLoaded, address, vault } = useWalletStore();
+  const hold = vaultRole(vault, address) === 'Hold';
 
   useEffect(() => {
     if (!isLoaded) return;
@@ -44,13 +60,15 @@ function RootNavigator() {
     const pinSecurityEnabled = isPinSecurityEnabled();
 
     async function routeSecurity() {
-      if (!hasWallet && !inOnboarding) {
+      if (!hasWallet && !inOnboarding && current !== 'group-pass') {
         router.replace('/(onboarding)/welcome');
         return;
       }
       if (!hasWallet) return;
 
+      const blocked = hold && ['send', 'fx', 'bridge', 'universal-pay', 'batch-payout', 'pay', 'market', 'markets'].includes(current);
       if (!pinSecurityEnabled) {
+        if (blocked) { router.replace('/vault'); return; }
         if (inSecurity) router.replace('/(tabs)/home');
         return;
       }
@@ -74,13 +92,14 @@ function RootNavigator() {
         router.replace('/lock' as any);
         return;
       }
-      if (pinReady && inOnboarding) {
+      if (blocked) { router.replace('/vault'); return; }
+      if (pinReady && inOnboarding && String(segments[1]) === 'welcome') {
         router.replace('/(tabs)/home');
       }
     }
 
     void routeSecurity();
-  }, [isLoaded, address, segments, router]);
+  }, [isLoaded, address, hold, segments, router]);
 
 
   useEffect(() => {
@@ -117,11 +136,15 @@ function RootNavigator() {
     );
   }
 
-  const modal = { presentation: 'modal', animation: 'slide_from_bottom' } as const;
+  const modal = {
+    presentation: 'modal',
+    animation: 'slide_from_bottom',
+    contentStyle: Platform.OS === 'web' ? styles.webModal : styles.nativeModal,
+  } as const;
   const full = { presentation: 'fullScreenModal', animation: 'fade' } as const;
 
   return (
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#0A0A0F' }, animation: 'slide_from_right' }}>
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: Colors.bg }, animation: 'slide_from_right' }}>
       <Stack.Screen name="index" />
       <Stack.Screen name="(onboarding)" />
       <Stack.Screen name="(tabs)" />
@@ -136,11 +159,15 @@ function RootNavigator() {
       <Stack.Screen name="fx" options={modal} />
       <Stack.Screen name="merchant-request" options={modal} />
       <Stack.Screen name="merchant-pos" options={modal} />
+      <Stack.Screen name="group-pass/index" options={modal} />
+      <Stack.Screen name="group-pass/[id]" options={modal} />
       <Stack.Screen name="merchant-analytics" options={modal} />
       <Stack.Screen name="markets" options={modal} />
       <Stack.Screen name="market/[id]" options={modal} />
       <Stack.Screen name="pay" options={modal} />
       <Stack.Screen name="notifications" options={modal} />
+      <Stack.Screen name="vault" options={modal} />
+      <Stack.Screen name="wallets" options={modal} />
       <Stack.Screen name="security-backup" options={modal} />
       <Stack.Screen name="gas-sponsorship" options={modal} />
       <Stack.Screen name="invoice/[id]" options={modal} />
@@ -162,6 +189,8 @@ function GlobalToast() {
 }
 
 const styles = StyleSheet.create({
+  webModal: { backgroundColor: Colors.bg, width: '100%', maxWidth: 560, alignSelf: 'center' },
+  nativeModal: { backgroundColor: Colors.bg },
   walletBoot: {
     flex: 1,
     alignItems: 'center',
@@ -177,7 +206,7 @@ const styles = StyleSheet.create({
 });
 
 export default function RootLayout() {
-  useArcWallet();
+  const { bootError, initWallet } = useArcWallet();
   const [fontsLoaded, fontError] = useFonts({
     'GeneralSans-Semibold': require('../assets/fonts/GeneralSans-Semibold.ttf'),
     'GeneralSans-Bold': require('../assets/fonts/GeneralSans-Bold.ttf'),
@@ -205,7 +234,7 @@ export default function RootLayout() {
     return (
       <GestureHandlerRootView style={{ flex: 1 }}>
         <SafeAreaProvider>
-          <StatusBar style="light" backgroundColor="#0A0A0F" />
+          <StatusBar style="light" backgroundColor="#001713" />
           <LaunchExperience />
         </SafeAreaProvider>
       </GestureHandlerRootView>
@@ -216,10 +245,17 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <NetworkProvider>
-          <View style={{ flex: 1, backgroundColor: '#0A0A0F' }}>
-            <StatusBar style="light" backgroundColor="#0A0A0F" />
+          <View style={{ flex: 1, backgroundColor: Colors.bg }}>
+            <StatusBar style="light" backgroundColor="#001713" />
             <OfflineBanner />
-            <RootNavigator />
+            <ThemeProvider value={navigationTheme}>
+              {bootError ? (
+                <View style={styles.walletBoot}>
+                  <Text style={styles.walletBootText}>Could not verify wallet storage. Your wallets have not been reset.</Text>
+                  <Button label="Retry loading wallets" onPress={initWallet} />
+                </View>
+              ) : <RootNavigator />}
+            </ThemeProvider>
             <GlobalToast />
           </View>
         </NetworkProvider>

@@ -1,3 +1,4 @@
+import { walletScope } from '@/utils/walletScope';
 import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -55,6 +56,8 @@ export default function BatchPayoutScreen() {
   const router = useRouter();
   const { isOffline } = useNetworkStatus();
   const { address, tokenBalances } = useWalletStore();
+  const scope = walletScope();
+  const [reviewedSender, setReviewedSender] = useState<typeof address>(null);
   const { refetch } = useBalance();
   const [rows, setRows] = useState<PayoutRow[]>([makeRow(1), makeRow(2)]);
   const [batchNote, setBatchNote] = useState('');
@@ -89,6 +92,11 @@ export default function BatchPayoutScreen() {
   }
 
   async function submitBatch() {
+    if (!address || reviewedSender !== address) {
+      setError('Wallet changed. Review the payment again.');
+      setStep('edit');
+      return;
+    }
     if (!validation.valid || busy || isOffline || !address) return;
     setBusy(true);
     setError(null);
@@ -112,6 +120,7 @@ export default function BatchPayoutScreen() {
       await updatePaymentIntent(intent.id, { status: 'submitting' });
 
       const result = await submitArcBatchUsdc({
+        expectedSender: address,
         recipients: rows.map((row) => ({ address: row.address, amount: row.amount, label: row.name })),
         onSubmitted: async (hash) => {
           submittedHash = hash;
@@ -123,7 +132,7 @@ export default function BatchPayoutScreen() {
             label: `Batch payout · ${rows.length} recipients`,
             explorerUrl: `${ARC_TESTNET_DEFAULTS.EXPLORER_URL}/tx/${hash}`,
             metadata: { amount: total, token: 'USDC', recipients: rows.length, paymentIntentId: intent.id },
-          });
+          }, scope);
           await updatePaymentIntent(intent.id, { status: 'pending', txHash: hash });
           await recordActivity({
             id: `intent_${intent.id}`,
@@ -139,11 +148,11 @@ export default function BatchPayoutScreen() {
             label: `Batch payout · ${rows.length} recipients`,
             note: batchNote.trim() || undefined,
             paymentIntentId: intent.id,
-          });
+          }, scope);
         },
       });
 
-      await markPendingTx(result.txHash, 'confirmed');
+      await markPendingTx(result.txHash, 'confirmed', scope);
       await updatePaymentIntent(intent.id, { status: 'confirmed', txHash: result.txHash, paidAt: Date.now() });
       await recordActivity({
         id: `intent_${intent.id}`,
@@ -160,7 +169,7 @@ export default function BatchPayoutScreen() {
         note: batchNote.trim() || undefined,
         paymentIntentId: intent.id,
         metadata: { eventVerified: true, recipientCount: rows.length },
-      });
+      }, scope);
       void recordNotification({
         type: 'payment',
         title: 'Batch payout confirmed',
@@ -168,7 +177,7 @@ export default function BatchPayoutScreen() {
         route: '/history',
         data: { txHash: result.txHash },
         silent: true,
-      });
+      }, scope);
       setVerified(result.verified);
       setPending(false);
       setStep('result');
@@ -288,7 +297,7 @@ export default function BatchPayoutScreen() {
               <TouchableOpacity
                 style={[styles.primaryButton, (!validation.valid || isOffline || usdcBalance?.isLoading) && styles.disabled]}
                 disabled={!validation.valid || isOffline || usdcBalance?.isLoading}
-                onPress={() => { setError(null); setStep('review'); }}
+                onPress={() => { setError(null); setReviewedSender(address); setStep('review'); }}
               >
                 <Text style={styles.primaryText}>Review batch</Text>
               </TouchableOpacity>
@@ -297,6 +306,7 @@ export default function BatchPayoutScreen() {
             <MotionView style={styles.reviewCard}>
               <Text style={styles.reviewEyebrow}>Batch total</Text>
               <Text style={styles.reviewAmount}>{total} USDC</Text>
+              <Text style={styles.reviewCount}>From {address?.slice(0, 8)}...{address?.slice(-6)}</Text>
               <Text style={styles.reviewCount}>{rows.length} recipients on Arc Testnet</Text>
               <View style={styles.reviewDivider} />
               {rows.map((row, index) => (
@@ -336,7 +346,7 @@ const styles = StyleSheet.create({
   headerSubtitle: { color: Colors.text3, fontSize: FontSize.xs, marginTop: 2 },
   headerSpacer: { width: 42 },
   content: { padding: Spacing.md, gap: 14 },
-  summaryCard: { flexDirection: 'row', alignItems: 'center', padding: 16, borderRadius: Radius.xl, backgroundColor: '#10202A', borderWidth: 1, borderColor: 'rgba(53,213,244,0.14)' },
+  summaryCard: { flexDirection: 'row', alignItems: 'center', padding: 16, borderRadius: Radius.xl, backgroundColor: '#0C382F', borderWidth: 1, borderColor: 'rgba(108,244,213,0.14)' },
   summaryLabel: { color: Colors.text3, fontSize: FontSize.xs, textTransform: 'uppercase', letterSpacing: 0.7 },
   summaryValue: { color: Colors.text1, fontSize: FontSize.lg, fontWeight: '700', marginTop: 5 },
   summaryDivider: { width: 1, height: 42, backgroundColor: Colors.border, marginHorizontal: 22 },

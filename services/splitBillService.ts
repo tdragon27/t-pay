@@ -1,4 +1,5 @@
-﻿import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useWalletStore } from '@/store/walletStore';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { buildSmartQrLink } from '@/services/paymentRequestService';
 import { getSupabaseClient, requireSupabaseClient } from '@/services/supabaseClient';
 import { recordActivity } from '@/services/activityService';
@@ -179,6 +180,7 @@ function makeLocalSplitBill(input: {
 }
 
 async function recordSplitCreatedActivity(created: SplitBill) {
+  if (created.creatorAddress.toLowerCase() !== useWalletStore.getState().address?.toLowerCase()) return;
   await recordActivity({
     id: `split_create_${created.id}`,
     type: 'request',
@@ -599,6 +601,8 @@ async function recordSplitActivity(input: {
     note: split.note,
   });
 
+  // A payer already has an outgoing transfer; never credit them as the receiver.
+  if (split.receiverWallet.toLowerCase() !== useWalletStore.getState().address?.toLowerCase()) return;
   await recordActivity({
     id: input.txHash ? `split_tx_${input.txHash.toLowerCase()}` : `split_${input.splitId}_${input.participantId ?? now}`,
     type: 'split_payment',
@@ -710,6 +714,11 @@ export async function recordSplitPayment(input: { splitId?: string; participantI
   });
 }
 export async function cancelSplitBill(splitId: string) {
+  const owner = useWalletStore.getState().address;
+  const bill = await getSplitBillById(splitId);
+  if (!owner || bill?.creatorAddress.toLowerCase() !== owner.toLowerCase() || owner !== useWalletStore.getState().address) {
+    throw new Error('Only the wallet that created this split can cancel it.');
+  }
   const supabase = getSupabaseClient();
   if (!supabase || isLocalSplitId(splitId)) {
     await patchLocalSplitBill(splitId, (split) => ({ ...split, status: 'cancelled', updatedAt: Date.now() }));
@@ -726,6 +735,7 @@ export async function cancelSplitBill(splitId: string) {
     }
   }
 
+  if (owner !== useWalletStore.getState().address) return;
   await recordActivity({
     id: `split_cancel_${splitId}`,
     type: 'request',

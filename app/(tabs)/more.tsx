@@ -1,14 +1,16 @@
 ﻿import React from 'react';
 import {
   ActivityIndicator,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
+import { AssetMark } from '@/components/brand/AssetMark';
+import { TpayMark } from '@/components/brand/TpayMark';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
@@ -34,6 +36,7 @@ interface ProfileItem {
 }
 
 const PROFILE_ITEMS: ProfileItem[] = [
+  { title: 'My wallets', detail: 'Switch or add a wallet', icon: 'wallet-outline', route: '/wallets', accent: Colors.primary },
   {
     title: 'Contacts',
     detail: 'Saved names and wallet addresses',
@@ -70,25 +73,21 @@ const PROFILE_ITEMS: ProfileItem[] = [
   },
 ];
 
-function AssetsSummary({ balances }: { balances: TokenBalances }) {
+function AssetsSummary({ balances, hidden }: { balances: TokenBalances; hidden: boolean }) {
   return (
     <View style={styles.assetsPanel}>
       {SUPPORTED_ARC_TESTNET_TOKENS.map((token, index) => {
         const state = balances[token.symbol];
-        const value = state?.error ? '—' : state?.formatted ?? '0';
+        const value = hidden ? '••••' : state?.error || state?.raw == null ? '—' : state.formatted;
 
         return (
           <View key={token.symbol}>
             {index > 0 ? <View style={styles.divider} /> : null}
             <View style={styles.assetRow}>
-              <View style={[styles.assetIcon, { backgroundColor: `${token.accent}12` }]}>
-                <Text style={[styles.assetIconText, { color: token.accent }]}>
-                  {token.iconLabel}
-                </Text>
-              </View>
+              <AssetMark symbol={token.symbol} />
               <View style={styles.assetCopy}>
                 <Text style={styles.assetSymbol}>{token.symbol}</Text>
-                <Text style={styles.assetName}>{token.name}</Text>
+                <Text style={styles.assetName}>{token.displayName}</Text>
               </View>
               <View style={styles.assetRight}>
                 {state?.isLoading ? (
@@ -133,17 +132,18 @@ function ProfileRow({ item }: { item: ProfileItem }) {
 export default function ProfileScreen() {
   useBalance();
   const router = useRouter();
-  const { address, tokenBalances } = useWalletStore();
+  const { address, tokenBalances, hideBalance } = useWalletStore();
+  const bottom = useBottomTabBarHeight() + useSafeAreaInsets().bottom + 16;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <LinearGradient
-        colors={['rgba(53,213,244,0.075)', 'rgba(7,9,13,0)']}
+        colors={['rgba(108,244,213,0.075)', 'rgba(0,23,19,0)']}
         style={styles.topWash}
         pointerEvents="none"
       />
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, {paddingBottom: bottom}]}
         showsVerticalScrollIndicator={false}
       >
         <MotionView variant="fade" style={styles.header}>
@@ -170,15 +170,12 @@ export default function ProfileScreen() {
 
         <MotionView delay={40}>
           <LinearGradient
-            colors={['#123442', '#142738', '#111721']}
+            colors={['#075246', '#0C382F', '#042922']}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
             style={styles.accountCard}
           >
-            <View style={styles.accountGlow} pointerEvents="none" />
-            <View style={styles.accountIcon}>
-              <Ionicons name="wallet-outline" size={22} color={Colors.primary} />
-            </View>
+            <TpayMark size={43} />
             <View style={styles.accountCopy}>
               <Text style={styles.accountLabel}>Self-custodial wallet</Text>
               <Text style={styles.accountAddress}>
@@ -198,7 +195,7 @@ export default function ProfileScreen() {
 
         <MotionView delay={80}>
           <Text style={styles.sectionTitle}>Assets</Text>
-          <AssetsSummary balances={tokenBalances} />
+          <AssetsSummary balances={tokenBalances} hidden={hideBalance} />
         </MotionView>
 
         <MotionView delay={120}>
@@ -222,7 +219,6 @@ export default function ProfileScreen() {
           <Text style={styles.testnetText}>T Pay · Arc Testnet only</Text>
         </MotionView>
 
-        <View style={{ height: Platform.OS === 'ios' ? 104 : 88 }} />
       </ScrollView>
     </SafeAreaView>
   );
@@ -237,7 +233,7 @@ const styles = StyleSheet.create({
     right: 0,
     height: 280,
   },
-  content: { paddingHorizontal: Spacing.md, paddingTop: 10 },
+  content: { width: '100%', maxWidth: 480, alignSelf: 'center', paddingHorizontal: Spacing.md, paddingTop: 10 },
   header: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -246,7 +242,7 @@ const styles = StyleSheet.create({
     marginBottom: 18,
   },
   kicker: {
-    color: '#83E9FB',
+    color: '#9DFFE5',
     fontSize: 10,
     fontWeight: '700',
     letterSpacing: 1.35,
@@ -280,43 +276,26 @@ const styles = StyleSheet.create({
     padding: 15,
     borderRadius: Radius.xl,
     borderWidth: 1,
-    borderColor: 'rgba(145,231,255,0.13)',
+    borderColor: 'rgba(108,244,213,0.13)',
     marginBottom: 24,
     overflow: 'hidden',
-    shadowColor: '#0AA7C4',
+    shadowColor: '#25BC9A',
     shadowOpacity: 0.11,
     shadowRadius: 20,
     shadowOffset: { width: 0, height: 12 },
     elevation: 7,
   },
-  accountGlow: {
-    position: 'absolute',
-    right: -48,
-    top: -74,
-    width: 170,
-    height: 170,
-    borderRadius: 85,
-    backgroundColor: 'rgba(53,213,244,0.12)',
-  },
-  accountIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.primaryGlow,
-  },
-  accountCopy: { flex: 1 },
+  accountCopy: { flex: 1, minWidth: 0 },
   accountLabel: { color: Colors.text2, fontSize: FontSize.xs },
   accountAddress: {
     color: Colors.text1,
     fontFamily: FontFamily.mono,
-    fontSize: FontSize.md,
+    fontSize: FontSize.sm,
     marginTop: 4,
   },
   copyButton: {
-    width: 38,
-    height: 38,
+    width: 44,
+    height: 44,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
@@ -341,14 +320,6 @@ const styles = StyleSheet.create({
     gap: 11,
     padding: 13,
   },
-  assetIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  assetIconText: { fontSize: 12, fontWeight: '700' },
   assetCopy: { flex: 1 },
   assetSymbol: {
     color: Colors.text1,

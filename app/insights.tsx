@@ -127,7 +127,7 @@ export default function InsightsScreen() {
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
 
         {/* -- Score + Total -------------------------------------------------- */}
-        <LinearGradient colors={['#0C1628', '#0A1120', '#0A0A0F']} style={styles.heroCard} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}>
+        <LinearGradient colors={['#042922', '#001713', '#001713']} style={styles.heroCard} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}>
           <View style={styles.heroCardOrb} />
           <View style={styles.heroRow}>
             <ScoreRing score={insights.activityScore} />
@@ -148,7 +148,7 @@ export default function InsightsScreen() {
           <StatCard icon="arrow-up-outline"         label="Sent"         value={String(insights.sendCount)}    accent="#FF4D6A"        delay={80}  />
           <StatCard icon="arrow-down-outline"        label="Received"    value={String(insights.receiveCount)} accent={Colors.success} delay={160} />
           <StatCard icon="swap-horizontal-outline"  label="Bridges"      value={String(insights.bridgeCount)}  accent="#FFB547"        delay={240} />
-          <StatCard icon="water-outline"            label="Faucet Claims" value={String(insights.faucetCount)}  accent="#8B79FF"        delay={320} />
+          <StatCard icon="water-outline"            label="Faucet Claims" value={String(insights.faucetCount)}  accent="#89E9D7"        delay={320} />
           <StatCard icon="globe-outline"            label="Chains Used"  value={String(insights.chainsUsed.length)} accent="#00E88F"   delay={400} />
         </View>
 
@@ -230,8 +230,8 @@ const styles = StyleSheet.create({
   scroll:  { padding: Spacing.md },
 
   // Hero
-  heroCard: { borderRadius: Radius.xl, padding: Spacing.lg, marginBottom: Spacing.lg, borderWidth: 1, borderColor: '#1E2D40', overflow: 'hidden', position: 'relative' },
-  heroCardOrb: { position: 'absolute', top: -40, right: -40, width: 140, height: 140, borderRadius: 70, backgroundColor: 'rgba(0,212,255,0.06)' },
+  heroCard: { borderRadius: Radius.xl, padding: Spacing.lg, marginBottom: Spacing.lg, borderWidth: 1, borderColor: '#205248', overflow: 'hidden', position: 'relative' },
+  heroCardOrb: { position: 'absolute', top: -40, right: -40, width: 140, height: 140, borderRadius: 70, backgroundColor: 'rgba(108,244,213,0.06)' },
   heroRow:  { flexDirection: 'row', alignItems: 'center', gap: Spacing.lg },
 
   // Score ring

@@ -9,7 +9,9 @@
     "web": "expo start --web",
     "lint": "eslint . --ext .ts,.tsx",
     "type-check": "tsc --noEmit",
-    "test": "node --test scripts/run-tests.cjs"
+    "test": "node --test scripts/run-tests.cjs",
+    "group-pass:export": "expo export --platform web --output-dir .expo/group-pass-web",
+    "group-pass:serve": "node backend-samples/group-pass/server.cjs"
   },
   "dependencies": {
     "@circle-fin/adapter-viem-v2": "^1.11.0",

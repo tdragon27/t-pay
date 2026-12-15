@@ -79,7 +79,7 @@ export function UnifiedBalanceReadyCard({
 }
 
 const styles = StyleSheet.create({
-  card: { padding: Spacing.md, borderRadius: 22, backgroundColor: 'rgba(18,18,26,0.92)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)', gap: 13, marginBottom: Spacing.lg },
+  card: { padding: Spacing.md, borderRadius: 22, backgroundColor: 'rgba(4,41,34,0.92)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)', gap: 13, marginBottom: Spacing.lg },
   cardCompact: { marginTop: 0, marginBottom: Spacing.lg },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   iconWrap: { width: 38, height: 38, borderRadius: 14, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
@@ -92,7 +92,7 @@ const styles = StyleSheet.create({
   amountBox: { flex: 1, padding: 11, borderRadius: Radius.lg, backgroundColor: 'rgba(255,255,255,0.04)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)' },
   amountLabel: { color: Colors.text3, fontSize: FontSize.xs, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.7 },
   amountValue: { color: Colors.text1, fontSize: FontSize.md, fontWeight: '800', marginTop: 5 },
-  bridgeCta: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 12, paddingVertical: 8, borderRadius: Radius.full, backgroundColor: Colors.primaryGlow, borderWidth: 1, borderColor: 'rgba(0,212,255,0.22)' },
+  bridgeCta: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 12, paddingVertical: 8, borderRadius: Radius.full, backgroundColor: Colors.primaryGlow, borderWidth: 1, borderColor: 'rgba(108,244,213,0.22)' },
   bridgeText: { color: Colors.primary, fontSize: FontSize.xs, fontWeight: '800' },
   note: { color: Colors.text3, fontSize: FontSize.xs, lineHeight: 17 },
 });
